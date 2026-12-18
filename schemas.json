@@ -1,0 +1,142 @@
+{
+  "version": "1.1.0",
+  "databaseFile": "data/charforge.sqlite",
+  "tables": [
+    {
+      "name": "projects",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "name", "type": "TEXT", "notNull": true },
+        { "name": "art_style", "type": "TEXT", "notNull": true },
+        { "name": "target_shader_id", "type": "TEXT" },
+        { "name": "target_engine", "type": "TEXT", "default": "'godot_4_8'" },
+        { "name": "created_at", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "source_sheets",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "sheet_type", "type": "TEXT", "notNull": true },
+        { "name": "kit_index", "type": "INTEGER", "default": "0" },
+        { "name": "label", "type": "TEXT", "notNull": true },
+        { "name": "file_path", "type": "TEXT", "notNull": true },
+        { "name": "detected_views_json", "type": "TEXT", "notNull": true },
+        { "name": "neutral_bg_hex", "type": "TEXT" }
+      ]
+    },
+    {
+      "name": "scan_proportions",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "head_to_body_ratio", "type": "REAL", "notNull": true },
+        { "name": "total_height_m", "type": "REAL", "notNull": true },
+        { "name": "shoulder_width_ratio", "type": "REAL", "notNull": true },
+        { "name": "chest_depth_ratio", "type": "REAL", "notNull": true },
+        { "name": "waist_width_ratio", "type": "REAL", "notNull": true },
+        { "name": "hip_width_ratio", "type": "REAL", "notNull": true },
+        { "name": "arm_length_ratio", "type": "REAL", "notNull": true },
+        { "name": "leg_length_ratio", "type": "REAL", "notNull": true },
+        { "name": "hand_scale", "type": "REAL", "default": "1.0" },
+        { "name": "foot_scale", "type": "REAL", "default": "1.0" },
+        { "name": "muscle_volume", "type": "REAL", "default": "0.5" },
+        { "name": "body_fat_volume", "type": "REAL", "default": "0.3" },
+        { "name": "silhouette_profile_json", "type": "TEXT", "notNull": true },
+        { "name": "facial_landmarks_json", "type": "TEXT", "notNull": true },
+        { "name": "underwear_spec_json", "type": "TEXT", "notNull": true },
+        { "name": "ai_description", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "shader_presets",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "name", "type": "TEXT", "notNull": true },
+        { "name": "category", "type": "TEXT", "notNull": true },
+        { "name": "description", "type": "TEXT", "notNull": true },
+        { "name": "uniforms_json", "type": "TEXT", "notNull": true },
+        { "name": "glsl_vertex", "type": "TEXT", "notNull": true },
+        { "name": "glsl_fragment", "type": "TEXT", "notNull": true },
+        { "name": "godot_gdshader", "type": "TEXT", "notNull": true },
+        { "name": "is_builtin", "type": "INTEGER", "default": "1" }
+      ]
+    },
+    {
+      "name": "texture_presets",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "name", "type": "TEXT", "notNull": true },
+        { "name": "style_tag", "type": "TEXT", "notNull": true },
+        { "name": "prompt_modifier", "type": "TEXT", "notNull": true },
+        { "name": "maps_required_json", "type": "TEXT", "notNull": true },
+        { "name": "resolution_px", "type": "INTEGER", "default": "1024" }
+      ]
+    },
+    {
+      "name": "generated_textures",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "target_type", "type": "TEXT", "notNull": true },
+        { "name": "target_ref_id", "type": "TEXT", "notNull": true },
+        { "name": "preset_id", "type": "TEXT", "references": "texture_presets(id)" },
+        { "name": "albedo_path", "type": "TEXT", "notNull": true },
+        { "name": "normal_path", "type": "TEXT" },
+        { "name": "roughness_path", "type": "TEXT" },
+        { "name": "ink_line_path", "type": "TEXT" },
+        { "name": "prompt_used", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "outfit_kits",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "kit_number", "type": "INTEGER", "notNull": true },
+        { "name": "kit_name", "type": "TEXT", "notNull": true },
+        { "name": "sheet_id", "type": "TEXT", "notNull": true, "references": "source_sheets(id) ON DELETE CASCADE" },
+        { "name": "garments_json", "type": "TEXT", "notNull": true },
+        { "name": "mesh_config_json", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "accessories",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "name", "type": "TEXT", "notNull": true },
+        { "name": "category", "type": "TEXT", "notNull": true },
+        { "name": "attach_bone", "type": "TEXT", "notNull": true },
+        { "name": "offset_transform_json", "type": "TEXT", "notNull": true },
+        { "name": "views_3_bounds_json", "type": "TEXT", "notNull": true },
+        { "name": "mesh_config_json", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "rig_animations",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "clip_name", "type": "TEXT", "notNull": true },
+        { "name": "duration_sec", "type": "REAL", "notNull": true },
+        { "name": "fps", "type": "INTEGER", "default": "30" },
+        { "name": "looping", "type": "INTEGER", "default": "1" },
+        { "name": "keyframes_json", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "export_bundles",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "project_id", "type": "TEXT", "notNull": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "target_engine", "type": "TEXT", "notNull": true },
+        { "name": "execution_mode", "type": "TEXT", "notNull": true },
+        { "name": "bundle_zip_path", "type": "TEXT", "notNull": true },
+        { "name": "manifest_json", "type": "TEXT", "notNull": true },
+        { "name": "created_at", "type": "TEXT", "notNull": true }
+      ]
+    }
+  ]
+}

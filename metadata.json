@@ -1,0 +1,6 @@
+{
+  "name": "Goblin Model Studio",
+  "description": "Gerador paramétrico de personagens 3D/2D com scanner multimodal, texturas IA, shaders estilizados (Noir/Anime/Comic), rigging, comparação de kits, acessórios, ponte Blender e exportação Godot 4.8 + MCP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
