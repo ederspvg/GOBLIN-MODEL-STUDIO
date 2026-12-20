@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Download, Box, Terminal, FileCode2, FileText } from 'lucide-react';
-import type { ProjectFullState, ShaderPresetRecord } from '../types/character';
+import type { ProjectFullState, ShaderPresetRecord, ShaderUniformsConfig } from '../types/character';
 import { safeFetchJson } from '../utils/safeFetchJson';
+import { buildGodotNoirToonShader } from '../utils/godotNoirShader';
 
 interface GodotExporterPanelProps {
   projectState: ProjectFullState;
   activeShader: ShaderPresetRecord;
+  shaderUniforms?: ShaderUniformsConfig;
   onDownloadZip: () => Promise<void>;
   onDownloadGlb: () => Promise<void>;
   onDownloadMarkdown: () => void;
@@ -15,6 +17,7 @@ interface GodotExporterPanelProps {
 export function GodotExporterPanel({
   projectState,
   activeShader,
+  shaderUniforms,
   onDownloadZip,
   onDownloadGlb,
   onDownloadMarkdown,
@@ -22,6 +25,10 @@ export function GodotExporterPanel({
 }: GodotExporterPanelProps) {
   const [blenderResult, setBlenderResult] = useState<string | null>(null);
   const [runningBlender, setRunningBlender] = useState(false);
+
+  const displayedGdShader = shaderUniforms
+    ? buildGodotNoirToonShader(shaderUniforms)
+    : activeShader.godot_gdshader;
 
   const handleRunLocalBlender = async () => {
     setRunningBlender(true);
@@ -55,7 +62,7 @@ export function GodotExporterPanel({
             08. Exportação Godot 4.8 & Workspace Local do Agente
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Gere o modelo `.glb` imediato pelo navegador ou baixe o `.zip` completo com SQLite, Blender `bpy`, MCP e projeto `godot_4_8_project/`.
+            Gere o modelo `.glb` imediato pelo navegador, salve a ficha `.md` verificável (MPFB2 + SHA-256 + GDShader) ou baixe o `.zip` completo.
           </p>
         </div>
 
@@ -64,7 +71,7 @@ export function GodotExporterPanel({
             type="button"
             onClick={onDownloadMarkdown}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-semibold border border-emerald-500/50 cursor-pointer whitespace-nowrap shrink-0"
-            title="Salvar ficha técnica completa em Markdown (.md) com URLs, códigos, cores, gênero e medidas"
+            title="Salvar ficha técnica verificável em Markdown (.md) com URLs, SHA-256, tint RGB, mapa MPFB2, olhos e GDShader Godot 4.8"
           >
             <FileText className="w-4 h-4 text-emerald-400" />
             <span>Salvar Ficha (.md)</span>
@@ -108,10 +115,10 @@ export function GodotExporterPanel({
         <div className="p-3 rounded-lg bg-[#0E1117] border border-slate-800 flex flex-col gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
             <FileCode2 className="w-4 h-4 text-amber-400" />
-            <span>Shader Godot 4.8 Ativo ({activeShader.id}.gdshader)</span>
+            <span>Shader Godot 4.8 gl_compatibility (uuh_noir_toon.gdshader)</span>
           </div>
           <pre className="text-[11px] font-mono text-slate-400 max-h-44 overflow-auto leading-relaxed">
-            {activeShader.godot_gdshader}
+            {displayedGdShader}
           </pre>
         </div>
 

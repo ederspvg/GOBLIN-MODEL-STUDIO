@@ -1,4 +1,5 @@
 import type { ShaderPresetRecord, TexturePresetRecord } from '../../src/types/character.ts';
+import { buildGodotNoirToonShader } from '../../src/utils/godotNoirShader.ts';
 
 export const BUILTIN_SHADER_PRESETS: ShaderPresetRecord[] = [
   {
@@ -81,46 +82,7 @@ void main() {
 
   gl_FragColor = vec4(litColor, 1.0);
 }`,
-    godot_gdshader: `shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_toon, specular_toon;
-
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
-uniform vec4 base_tint : source_color = vec4(1.0);
-uniform vec4 shadow_tint : source_color = vec4(0.086, 0.141, 0.220, 1.0);
-uniform vec4 rim_color : source_color = vec4(0.368, 0.917, 0.831, 1.0);
-uniform float bands : hint_range(2.0, 5.0, 1.0) = 3.0;
-uniform float hatch_density : hint_range(4.0, 40.0) = 18.0;
-uniform float hatch_strength : hint_range(0.0, 1.0) = 0.65;
-uniform float rim_intensity : hint_range(0.0, 1.5) = 0.72;
-
-void fragment() {
-    vec4 tex = texture(albedo_tex, UV);
-    ALBEDO = tex.rgb * base_tint.rgb;
-    ROUGHNESS = 0.85;
-    METALLIC = 0.0;
-}
-
-void light() {
-    float ndotl = dot(NORMAL, LIGHT) * 0.5 + 0.5;
-    float quantized = floor(ndotl * bands) / max(1.0, bands - 1.0);
-    quantized = clamp(quantized, 0.0, 1.0);
-
-    vec3 shadow_col = ALBEDO * shadow_tint.rgb * 1.45;
-    vec3 lit_col = ALBEDO * LIGHT_COLOR * ATTENUATION;
-    vec3 result = mix(shadow_col, lit_col, quantized);
-
-    float diag_a = sin((SCREEN_UV.x + SCREEN_UV.y) * hatch_density * 28.0);
-    float diag_b = sin((SCREEN_UV.x - SCREEN_UV.y) * hatch_density * 28.0);
-    float shadow_mask = 1.0 - smoothstep(0.18, 0.52, ndotl * ATTENUATION);
-    float deep_mask = 1.0 - smoothstep(0.05, 0.28, ndotl * ATTENUATION);
-    float ink = clamp((smoothstep(0.45, 0.75, diag_a) * shadow_mask * 0.65 +
-                       smoothstep(0.55, 0.85, diag_b) * deep_mask * 0.85) * hatch_strength, 0.0, 0.88);
-    result = mix(result, vec3(0.03, 0.04, 0.06), ink);
-
-    float rim = pow(1.0 - max(0.0, dot(NORMAL, VIEW)), 3.2);
-    float rim_cut = smoothstep(0.42, 0.62, rim);
-    DIFFUSE_LIGHT += result + rim_color.rgb * rim_cut * rim_intensity * 0.45;
-}`,
+    godot_gdshader: buildGodotNoirToonShader(),
     is_builtin: 1,
   },
   {

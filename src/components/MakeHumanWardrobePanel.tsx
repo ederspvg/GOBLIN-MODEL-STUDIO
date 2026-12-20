@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
   Search,
@@ -12,16 +12,24 @@ import {
   RefreshCw,
   RotateCcw,
   FileText,
+  AlertTriangle,
+  ShieldCheck,
+  Layers,
 } from 'lucide-react';
 import type { AccessoryRecord } from '../types/character';
 import type { ColorOverridePair } from '../three/AccessoryBuilder';
 import {
   fetchParsedMhCloAsset,
+  type FittedAssetReport,
+  type MakeHumanBasemesh,
   type EquippedMakeHumanAsset,
   type MakeHumanSlot,
+  type ParsedMhCloAsset,
 } from '../three/MhCloFitter';
 import { compressImageFile, safeFetchJson } from '../utils/safeFetchJson';
-import { EyeColorControlCard } from './EyeColorControlCard';
+import { EyeColorControlCard, type EyeConfigPatch } from './EyeColorControlCard';
+
+export const POLY_BUDGET_TRIS_LIMIT = 10_000;
 
 interface CatalogSearchItem {
   nid: number;
@@ -33,12 +41,20 @@ interface CatalogSearchItem {
   description: string;
   thumbProxyUrl: string;
   score: number;
+  basemesh?: MakeHumanBasemesh;
+  rawBasemesh?: string | null;
+  isSuspiciousSourceMesh?: boolean;
+  suspiciousReasons?: string[];
 }
 
 interface SearchApiResponse {
   total: number;
   items: CatalogSearchItem[];
-  slotCounts: Record<string, number>;
+  slotCounts?: Record<string, number>;
+}
+
+interface ProbeBasemeshResponse {
+  results: Record<string, { basemesh: MakeHumanBasemesh; rawBasemesh: string | null }>;
 }
 
 interface AiSlotRecommendation {
@@ -59,6 +75,7 @@ interface MakeHumanWardrobePanelProps {
   projectId: string;
   hasProjectSheet: boolean;
   equippedAssets: EquippedMakeHumanAsset[];
+  fitReports?: Record<number, FittedAssetReport>;
   onChangeEquippedAssets: (next: EquippedMakeHumanAsset[]) => void;
   baseHairHex?: string;
   baseHairAccentHex?: string;
@@ -69,7 +86,12 @@ interface MakeHumanWardrobePanelProps {
   onChangeAccessoryColor?: (accId: string, patch: ColorOverridePair) => void;
   eyeLeftHex?: string;
   eyeRightHex?: string;
-  onChangeEyes?: (leftHex: string, rightHex: string) => void;
+  eyeLeftPack?: string;
+  eyeLeftTexture?: string;
+  eyeRightPack?: string;
+  eyeRightTexture?: string;
+  eyeIrisDiscPct?: number;
+  onChangeEyeConfig?: (patch: EyeConfigPatch) => void;
   onFocusFace?: () => void;
   onDownloadMarkdown?: () => void;
 }
@@ -119,10 +141,42 @@ const SINGLE_SLOT_SET = new Set<MakeHumanSlot>([
   'underwear',
 ]);
 
+function BasemeshBadge({ basemesh }: { basemesh?: MakeHumanBasemesh }) {
+  if (basemesh === 'hm09') {
+    return (
+      <span
+        className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-[9px] font-mono font-medium text-sky-200"
+        title="Selo informativo do header .mhclo: basemesh hm09"
+      >
+        hm09
+      </span>
+    );
+  }
+  if (basemesh === 'hm08') {
+    return (
+      <span
+        className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-600 text-[9px] font-mono font-medium text-slate-200"
+        title="Selo informativo do header .mhclo: basemesh hm08 (escolha sempre liberada — teste no preview 3D)"
+      >
+        hm08
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-[9px] font-mono text-slate-400"
+      title="Campo basemesh do .mhclo lido automaticamente"
+    >
+      .mhclo
+    </span>
+  );
+}
+
 export function MakeHumanWardrobePanel({
   projectId,
   hasProjectSheet,
   equippedAssets,
+  fitReports = {},
   onChangeEquippedAssets,
   baseHairHex = '#231D20',
   baseHairAccentHex = '#5B4B52',
@@ -133,7 +187,12 @@ export function MakeHumanWardrobePanel({
   onChangeAccessoryColor,
   eyeLeftHex = '#5F6F7E',
   eyeRightHex = '#5F6F7E',
-  onChangeEyes,
+  eyeLeftPack,
+  eyeLeftTexture,
+  eyeRightPack,
+  eyeRightTexture,
+  eyeIrisDiscPct,
+  onChangeEyeConfig,
   onFocusFace,
   onDownloadMarkdown,
 }: MakeHumanWardrobePanelProps) {
@@ -155,8 +214,40 @@ export function MakeHumanWardrobePanel({
   const [catalogItems, setCatalogItems] = useState<CatalogSearchItem[]>([]);
   const [catalogTotal, setCatalogTotal] = useState(0);
   const [loadingNids, setLoadingNids] = useState<Set<number>>(new Set());
+  const [probedBasemeshMap, setProbedBasemeshMap] = useState<Record<number, MakeHumanBasemesh>>({});
+  const [inspectedSuspiciousMap, setInspectedSuspiciousMap] = useState<
+    Record<number, { isSuspicious: boolean; reasons: string[] }>
+  >({});
+  const probedAttemptedRef = useRef<Set<number>>(new Set());
 
-  // Debounced search against the 1,261-item MakeHuman Community catalog
+  // Polygon budget calculation across all equipped MakeHuman pieces
+  const polyBudget = useMemo(() => {
+    const pieces = equippedAssets.map((eq) => {
+      const tris =
+        eq.parsed.objTriCount ||
+        Math.round((eq.parsed.indices?.length || 0) / 3) ||
+        0;
+      return { eq, tris };
+    });
+    const totalTris = pieces.reduce((acc, p) => acc + p.tris, 0);
+    const overBudget = totalTris > POLY_BUDGET_TRIS_LIMIT;
+    const pct = Math.min(100, Math.round((totalTris / POLY_BUDGET_TRIS_LIMIT) * 100));
+    const suggestedGlobalRatio = overBudget
+      ? Number(Math.max(0.15, (POLY_BUDGET_TRIS_LIMIT * 0.92) / Math.max(1, totalTris)).toFixed(2))
+      : 1.0;
+    const heavyPieces = pieces
+      .filter((p) => p.tris > 1500)
+      .sort((a, b) => b.tris - a.tris);
+    return { totalTris, overBudget, pct, suggestedGlobalRatio, heavyPieces, pieces };
+  }, [equippedAssets]);
+
+  const distortedFitCount = useMemo(
+    () =>
+      equippedAssets.filter((a) => fitReports[a.nid]?.status === 'distorcao_visivel').length,
+    [equippedAssets, fitReports]
+  );
+
+  // Debounced search against MakeHuman Community catalog (ALL hm08 & hm09 assets always visible!)
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
@@ -191,7 +282,86 @@ export function MakeHumanWardrobePanel({
     };
   }, [query, activeSlot, cc0Only]);
 
+  // Gentle background probe of visible unprobed items so informational hm08 / hm09 badges populate progressively
+  useEffect(() => {
+    const unprobed = catalogItems
+      .filter(
+        (item) =>
+          (!item.basemesh || item.basemesh === 'unknown') &&
+          !probedBasemeshMap[item.nid] &&
+          !probedAttemptedRef.current.has(item.nid)
+      )
+      .slice(0, 8)
+      .map((item) => item.nid);
+
+    if (unprobed.length === 0) return;
+    for (const nid of unprobed) probedAttemptedRef.current.add(nid);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await safeFetchJson<ProbeBasemeshResponse>(
+          '/api/makehuman-assets/probe-basemesh',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nids: unprobed }),
+          }
+        );
+        if (cancelled || !res.results) return;
+        setProbedBasemeshMap((prev) => {
+          const next = { ...prev };
+          for (const [k, v] of Object.entries(res.results)) {
+            const n = Number(k);
+            if (Number.isFinite(n) && v?.basemesh) {
+              next[n] = v.basemesh;
+            }
+          }
+          return next;
+        });
+      } catch {
+        // Non-fatal background probe
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [catalogItems, probedBasemeshMap]);
+
   const equippedNids = new Set(equippedAssets.map((a) => a.nid));
+
+  const commitEquippedAsset = (
+    item: CatalogSearchItem,
+    parsed: ParsedMhCloAsset,
+    tintHex: string,
+    preferOriginalTexture: boolean
+  ) => {
+    const nextItem: EquippedMakeHumanAsset = {
+      nid: item.nid,
+      title: item.title,
+      slot: item.slot,
+      license: item.license,
+      thumbProxyUrl: item.thumbProxyUrl,
+      tintHex,
+      useOriginalTexture: preferOriginalTexture && parsed.hasDiffuseTexture,
+      parsed,
+    };
+
+    const filtered = equippedAssets.filter((existing) => {
+      if (existing.nid === item.nid) return false;
+      if (SINGLE_SLOT_SET.has(item.slot) && existing.slot === item.slot) return false;
+      if (item.slot === 'full_outfit' && (existing.slot === 'top' || existing.slot === 'bottom')) {
+        return false;
+      }
+      if ((item.slot === 'top' || item.slot === 'bottom') && existing.slot === 'full_outfit') {
+        return false;
+      }
+      return true;
+    });
+
+    onChangeEquippedAssets([...filtered, nextItem]);
+  };
 
   const equipOrToggleCatalogItem = async (
     item: CatalogSearchItem,
@@ -207,31 +377,21 @@ export function MakeHumanWardrobePanel({
     setCatalogError(null);
     try {
       const parsed = await fetchParsedMhCloAsset(item.nid);
-      const nextItem: EquippedMakeHumanAsset = {
-        nid: item.nid,
-        title: item.title,
-        slot: item.slot,
-        license: item.license,
-        thumbProxyUrl: item.thumbProxyUrl,
-        tintHex: overrideTintHex || parsed.diffuseColorHex || '#3B4252',
-        useOriginalTexture: preferOriginalTexture && parsed.hasDiffuseTexture,
-        parsed,
-      };
-
-      const filtered = equippedAssets.filter((existing) => {
-        if (existing.nid === item.nid) return false;
-        if (SINGLE_SLOT_SET.has(item.slot) && existing.slot === item.slot) return false;
-        // Full outfit replaces top + bottom to avoid overlap
-        if (item.slot === 'full_outfit' && (existing.slot === 'top' || existing.slot === 'bottom')) {
-          return false;
-        }
-        if ((item.slot === 'top' || item.slot === 'bottom') && existing.slot === 'full_outfit') {
-          return false;
-        }
-        return true;
-      });
-
-      onChangeEquippedAssets([...filtered, nextItem]);
+      if (parsed.basemesh) {
+        setProbedBasemeshMap((prev) => ({ ...prev, [item.nid]: parsed.basemesh! }));
+      }
+      if (parsed.sourceMeshStats) {
+        setInspectedSuspiciousMap((prev) => ({
+          ...prev,
+          [item.nid]: {
+            isSuspicious: parsed.sourceMeshStats!.isSuspiciousSourceMesh,
+            reasons: parsed.sourceMeshStats!.suspiciousReasons,
+          },
+        }));
+      }
+      const chosenHex = overrideTintHex || parsed.diffuseColorHex || '#3B4252';
+      // Always apply full .mhclo barycentric fit directly in the 3D viewport — NEVER block by hm08!
+      commitEquippedAsset(item, parsed, chosenHex, preferOriginalTexture);
     } catch (err: unknown) {
       setCatalogError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -297,31 +457,43 @@ export function MakeHumanWardrobePanel({
       const loadedResults = await Promise.allSettled(
         toLoad.map(async ({ rec, item }) => {
           const parsed = await fetchParsedMhCloAsset(item.nid);
-          const equipped: EquippedMakeHumanAsset = {
-            nid: item.nid,
-            title: item.title,
-            slot: item.slot,
-            license: item.license,
-            thumbProxyUrl: item.thumbProxyUrl,
-            tintHex: rec.suggestedColorHex || parsed.diffuseColorHex || '#3B4252',
-            useOriginalTexture: false,
-            parsed,
-          };
-          return equipped;
+          if (parsed.basemesh) {
+            setProbedBasemeshMap((prev) => ({ ...prev, [item.nid]: parsed.basemesh! }));
+          }
+          if (parsed.sourceMeshStats) {
+            setInspectedSuspiciousMap((prev) => ({
+              ...prev,
+              [item.nid]: {
+                isSuspicious: parsed.sourceMeshStats!.isSuspiciousSourceMesh,
+                reasons: parsed.sourceMeshStats!.suspiciousReasons,
+              },
+            }));
+          }
+          return { rec, item, parsed };
         })
       );
 
       const nextList: EquippedMakeHumanAsset[] = [];
+
       for (const res of loadedResults) {
-        if (res.status === 'fulfilled') {
-          nextList.push(res.value);
-        }
+        if (res.status !== 'fulfilled') continue;
+        const { rec, item, parsed } = res.value;
+        nextList.push({
+          nid: item.nid,
+          title: item.title,
+          slot: item.slot,
+          license: item.license,
+          thumbProxyUrl: item.thumbProxyUrl,
+          tintHex: rec.suggestedColorHex || parsed.diffuseColorHex || '#3B4252',
+          useOriginalTexture: false,
+          parsed,
+        });
       }
 
-      if (nextList.length === 0) {
-        setMatchError('Não foi possível baixar os assets recomendados. Tente outra peça.');
-      } else {
+      if (nextList.length > 0) {
         onChangeEquippedAssets(nextList);
+      } else {
+        setMatchError('Não foi possível baixar os assets recomendados. Tente outra peça.');
       }
     } catch (err: unknown) {
       setMatchError(err instanceof Error ? err.message : String(err));
@@ -336,9 +508,92 @@ export function MakeHumanWardrobePanel({
     );
   };
 
+  // Merge probed informational basemesh & mesh quality badges WITHOUT hiding or reordering by hm08/hm09
+  const visibleCatalogItems = useMemo(() => {
+    return catalogItems.map((item) => {
+      const inspected = inspectedSuspiciousMap[item.nid];
+      return {
+        ...item,
+        basemesh: probedBasemeshMap[item.nid] || item.basemesh || 'unknown',
+        isSuspiciousSourceMesh:
+          inspected !== undefined ? inspected.isSuspicious : item.isSuspiciousSourceMesh,
+        suspiciousReasons: inspected !== undefined ? inspected.reasons : item.suspiciousReasons,
+      };
+    });
+  }, [catalogItems, probedBasemeshMap, inspectedSuspiciousMap]);
+
   return (
     <div className="flex flex-col gap-3.5">
-      {/* 1. AI Auto-Matcher Card (Reads Base Sheet Image or Custom Reference) */}
+      {/* 0. LIVE POLYGON BUDGET CARD (10,000 TRIS CEILING FOR GODOT 4.8) */}
+      <div
+        className={`rounded-lg p-2.5 border flex flex-col gap-1.5 ${
+          polyBudget.overBudget
+            ? 'bg-rose-950/40 border-rose-500/60'
+            : 'bg-[#0E1117] border-slate-800'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+            <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>Orçamento de Polígonos (Assets)</span>
+          </span>
+          <span
+            className={`font-mono text-[11px] font-bold tabular-nums ${
+              polyBudget.overBudget
+                ? 'text-rose-300'
+                : polyBudget.pct >= 80
+                  ? 'text-amber-300'
+                  : 'text-emerald-300'
+            }`}
+          >
+            {polyBudget.totalTris.toLocaleString('pt-BR')} / {POLY_BUDGET_TRIS_LIMIT.toLocaleString('pt-BR')} tris
+          </span>
+        </div>
+
+        <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+          <div
+            className={`h-full transition-all ${
+              polyBudget.overBudget
+                ? 'bg-rose-500'
+                : polyBudget.pct >= 80
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-500'
+            }`}
+            style={{ width: `${Math.min(100, polyBudget.pct)}%` }}
+          />
+        </div>
+
+        {polyBudget.overBudget ? (
+          <div className="text-[10px] text-rose-200 leading-snug">
+            <strong>Acima do teto de 10.000 tris!</strong> No Blender 5.3 aplique modificador{' '}
+            <code>Decimate (Collapse)</code> com ratio sugerido de{' '}
+            <code className="px-1 rounded bg-rose-900/70">{polyBudget.suggestedGlobalRatio}</code>
+            {polyBudget.heavyPieces.length > 0 && (
+              <>
+                {' '}
+                (mais pesada:{' '}
+                <strong>{polyBudget.heavyPieces[0].eq.title}</strong> com{' '}
+                {polyBudget.heavyPieces[0].tris.toLocaleString('pt-BR')} tris).
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Teto recomendado p/ Godot 4.8: 10.000 tris</span>
+            {distortedFitCount > 0 ? (
+              <span className="text-rose-300 font-semibold inline-flex items-center gap-0.5">
+                <AlertTriangle className="w-3 h-3" /> {distortedFitCount}× distorção no preview
+              </span>
+            ) : (
+              <span className="text-emerald-400 inline-flex items-center gap-0.5">
+                <ShieldCheck className="w-3 h-3" /> Encaixes 3D OK
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 1. AI Auto-Matcher Card */}
       <form
         onSubmit={handleAiMatchFromBaseImage}
         className="rounded-lg bg-[#0E1117] border border-amber-500/30 p-3 flex flex-col gap-2.5"
@@ -351,7 +606,7 @@ export function MakeHumanWardrobePanel({
         </div>
 
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          A IA analisa {hasProjectSheet && !matchFile ? 'a folha de referência do projeto' : 'sua imagem'} e encontra as roupas e o penteado mais parecidos no catálogo oficial MakeHuman.
+          A IA analisa {hasProjectSheet && !matchFile ? 'a folha de referência do projeto' : 'sua imagem'} e aplica o fit 3D completo (<code>.mhclo</code>) direto no modelo para você validar visualmente no viewport.
         </p>
 
         <input
@@ -413,7 +668,7 @@ export function MakeHumanWardrobePanel({
           )}
         </button>
 
-        {matchError && <div className="text-[11px] text-rose-300">{matchError}</div>}
+        {matchError && <div className="text-[11px] text-rose-300 leading-snug">{matchError}</div>}
 
         {/* AI Recommendations Preview & 1-Click Equip All */}
         {aiResult && (
@@ -430,12 +685,12 @@ export function MakeHumanWardrobePanel({
                 {equippingAll ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Encaixando roupas na malha 3D...</span>
+                    <span>Aplicando fit 3D (.mhclo) no viewport...</span>
                   </>
                 ) : (
                   <>
                     <Shirt className="w-3.5 h-3.5" />
-                    <span>Vestir Tudo Recomendado ({aiResult.recommendations.length} peças)</span>
+                    <span>Vestir e Testar Tudo ({aiResult.recommendations.length} slots)</span>
                   </>
                 )}
               </button>
@@ -450,6 +705,9 @@ export function MakeHumanWardrobePanel({
                 ].filter((item, idx, arr) => arr.findIndex((x) => x.nid === item.nid) === idx);
                 const isBusy = chosen ? loadingNids.has(chosen.nid) : false;
                 const isEq = chosen ? equippedNids.has(chosen.nid) : false;
+                const chosenBasemesh = chosen
+                  ? probedBasemeshMap[chosen.nid] || chosen.basemesh
+                  : undefined;
 
                 return (
                   <div
@@ -466,6 +724,7 @@ export function MakeHumanWardrobePanel({
                         <span className="text-[11px] font-semibold text-slate-200 truncate">
                           {rec.label}
                         </span>
+                        {chosen && <BasemeshBadge basemesh={chosenBasemesh} />}
                       </div>
                       {chosen && (
                         <button
@@ -498,7 +757,7 @@ export function MakeHumanWardrobePanel({
                               onClick={() =>
                                 setSelectedCandidates((prev) => ({ ...prev, [rec.slot]: cand }))
                               }
-                              title={`${cand.title} (${cand.license})`}
+                              title={`${cand.title} · ${cand.license} · por ${cand.author}`}
                               className={`relative w-11 h-11 rounded overflow-hidden border shrink-0 bg-slate-900 cursor-pointer ${
                                 selected
                                   ? 'border-amber-400 ring-1 ring-amber-400/50'
@@ -524,7 +783,7 @@ export function MakeHumanWardrobePanel({
         )}
       </form>
 
-      {/* 2. Currently Equipped MakeHuman Pieces (Clothes, Hair & Accessories) with Live Color Swatches */}
+      {/* 2. Currently Equipped MakeHuman Pieces */}
       {equippedAssets.length > 0 && (
         <div className="rounded-lg bg-[#0E1117] border border-slate-800 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">
@@ -550,10 +809,22 @@ export function MakeHumanWardrobePanel({
                     ? ACCESSORY_SWATCHES
                     : GARMENT_SWATCHES;
               const defaultHex = eq.parsed.diffuseColorHex || '#3B4252';
+              const tris =
+                eq.parsed.objTriCount || Math.round((eq.parsed.indices?.length || 0) / 3) || 0;
+              const fitReport = fitReports[eq.nid];
+              const isDistorted = fitReport?.status === 'distorcao_visivel';
+              const srcStats = eq.parsed.sourceMeshStats;
+              const isSuspicious = Boolean(srcStats?.isSuspiciousSourceMesh);
               return (
                 <div
                   key={eq.nid}
-                  className="flex flex-col gap-1.5 p-2 rounded-md bg-[#12161D] border border-slate-800"
+                  className={`flex flex-col gap-1.5 p-2 rounded-md border ${
+                    isDistorted
+                      ? 'bg-rose-950/25 border-rose-500/60'
+                      : isSuspicious
+                        ? 'bg-amber-950/20 border-amber-500/45'
+                        : 'bg-[#12161D] border-slate-800'
+                  }`}
                 >
                   <div className="flex items-center gap-2">
                     <img
@@ -562,14 +833,57 @@ export function MakeHumanWardrobePanel({
                       className="w-9 h-9 rounded object-cover bg-slate-900 border border-slate-700 shrink-0"
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 flex-wrap">
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[9px] font-semibold text-amber-300 shrink-0">
                           {SLOT_LABELS_PT[eq.slot] || eq.slot}
                         </span>
-                        <span className="text-[11px] font-medium text-slate-200 truncate" title={eq.title}>
-                          {eq.title}
-                        </span>
+                        <BasemeshBadge basemesh={eq.parsed.basemesh} />
+                        {fitReport ? (
+                          isDistorted ? (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/60 text-[9px] font-semibold text-rose-200"
+                              title={fitReport.reasons.join(' | ')}
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" /> Distorção no preview
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/45 text-[9px] font-semibold text-emerald-300"
+                              title="Fit baricêntrico .mhclo validado sem distorção visível"
+                            >
+                              Encaixe OK ✓
+                            </span>
+                          )
+                        ) : null}
+                        {isSuspicious && (
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/55 text-[9px] font-semibold text-amber-200"
+                            title={srcStats?.suspiciousReasons.join(' | ')}
+                          >
+                            malha suspeita — testar no preview
+                          </span>
+                        )}
                       </div>
+                      <div className="text-[11px] font-medium text-slate-200 truncate mt-0.5" title={eq.title}>
+                        {eq.title}
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate mt-0.5">
+                        NID {eq.nid} · {eq.license} · por {eq.parsed.author || 'MakeHuman'} ·{' '}
+                        <span className="font-mono text-slate-300">
+                          {tris.toLocaleString('pt-BR')} tris
+                        </span>
+                        {srcStats && (
+                          <span className="font-mono text-slate-400">
+                            {' '}
+                            · &gt;2×med: {srcStats.longEdgeRatioPct.toFixed(1)}%
+                          </span>
+                        )}
+                      </div>
+                      {isDistorted && fitReport && fitReport.reasons.length > 0 && (
+                        <div className="text-[9px] text-rose-200/95 bg-rose-950/40 border border-rose-500/30 rounded px-1.5 py-1 mt-1 leading-snug">
+                          {fitReport.reasons.join(' · ')}
+                        </div>
+                      )}
                       <div className="flex items-center gap-1.5 mt-1">
                         <label className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0E1117] border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
                           <input
@@ -601,7 +915,7 @@ export function MakeHumanWardrobePanel({
                                 ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200'
                                 : 'bg-slate-800 border-slate-700 text-slate-300'
                             }`}
-                            title="Alternar entre Cor Personalizada (mantendo dobras/fios) e Textura Original MakeHuman"
+                            title="Alternar entre Cor Personalizada (tint multiplicativo) e Textura Original MakeHuman"
                           >
                             {eq.useOriginalTexture ? (
                               <>
@@ -611,7 +925,7 @@ export function MakeHumanWardrobePanel({
                             ) : (
                               <>
                                 <Palette className="w-2.5 h-2.5" />
-                                <span>Cor</span>
+                                <span>Tint</span>
                               </>
                             )}
                           </button>
@@ -672,12 +986,12 @@ export function MakeHumanWardrobePanel({
         </div>
       )}
 
-      {/* 2B. Quick Color Controls for Base Procedural Hair (when no MakeHuman hair is equipped) */}
+      {/* 2B. Quick Color Controls for Base Procedural Hair */}
       {!equippedAssets.some((a) => a.slot === 'hair') && onChangeBaseHairColors && (
         <div className="rounded-lg bg-[#0E1117] border border-slate-800 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-200">
-              Cor do Cabelo Atual
+              Cor do Cabelo Atual (Preview)
             </span>
             <div className="flex items-center gap-1.5">
               <label className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#12161D] border border-slate-700 text-[10px] text-slate-300 cursor-pointer">
@@ -719,14 +1033,14 @@ export function MakeHumanWardrobePanel({
         </div>
       )}
 
-      {/* 2C. Quick Color Controls for Project 3D Accessories (Stage 7/8 items) */}
+      {/* 2C. Quick Color Controls for Project 3D Accessories */}
       {projectAccessories.length > 0 && onChangeAccessoryColor && (
         <div className="rounded-lg bg-[#0E1117] border border-slate-800 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-slate-200">
-              Cores dos Acessórios ({projectAccessories.length})
+              Acessórios do Projeto ({projectAccessories.length})
             </span>
-            <span className="text-[9px] text-slate-500">Visíveis nas etapas 7 e 8</span>
+            <span className="text-[9px] text-slate-500">Procedural (sem malha externa)</span>
           </div>
           <div className="flex flex-col gap-1.5">
             {projectAccessories.map((acc) => {
@@ -785,27 +1099,32 @@ export function MakeHumanWardrobePanel({
         </div>
       )}
 
-      {/* 2D. Independent Eye Colors (Heterochromia) */}
-      {onChangeEyes && (
+      {/* 2D. Calibrated Eye Packs & Heterochromia */}
+      {onChangeEyeConfig && (
         <EyeColorControlCard
           eyeLeftHex={eyeLeftHex}
           eyeRightHex={eyeRightHex}
-          onChangeEyes={onChangeEyes}
+          eyeLeftPack={eyeLeftPack}
+          eyeLeftTexture={eyeLeftTexture}
+          eyeRightPack={eyeRightPack}
+          eyeRightTexture={eyeRightTexture}
+          eyeIrisDiscPct={eyeIrisDiscPct}
+          onChangeEyeConfig={onChangeEyeConfig}
           onFocusFace={onFocusFace}
         />
       )}
 
-      {/* 2E. Export Complete Character Markdown Blueprint (.md) */}
+      {/* 2E. Export Verifiable Character Markdown Blueprint (.md) */}
       {onDownloadMarkdown && (
         <div className="rounded-lg bg-[#0E1117] border border-emerald-500/35 p-2.5 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
               <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span>Exportar Ficha p/ Replicar (.md)</span>
+              <span>Exportar Ficha Verificável (.md)</span>
             </span>
           </div>
           <p className="text-[10px] text-slate-400 leading-relaxed">
-            Salva arquivo Markdown com gênero, todas as medidas do corpo/rosto, cores dos olhos e URLs, códigos e cores de cada roupa, cabelo e acessório.
+            Gera Markdown completo para Blender 5.3 + MPFB2 + Godot 4.8: URLs diretas, SHA-256, tint multiplicativo RGB, mapa MPFB2, packs de olho + disco %, orçamento de tris e GDShader Noir completo.
           </p>
           <button
             type="button"
@@ -820,19 +1139,21 @@ export function MakeHumanWardrobePanel({
 
       {/* 3. MakeHuman Community Catalog Search & Browser */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[11px] font-semibold text-slate-300">
             Catálogo MakeHuman ({catalogTotal})
           </span>
-          <label className="inline-flex items-center gap-1.5 text-[10px] text-slate-400 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={cc0Only}
-              onChange={(e) => setCc0Only(e.target.checked)}
-              className="accent-amber-500"
-            />
-            <span>Só CC0</span>
-          </label>
+          <div className="flex items-center gap-2.5">
+            <label className="inline-flex items-center gap-1 text-[10px] text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cc0Only}
+                onChange={(e) => setCc0Only(e.target.checked)}
+                className="accent-amber-500"
+              />
+              <span>Só CC0</span>
+            </label>
+          </div>
         </div>
 
         <div className="relative">
@@ -870,15 +1191,16 @@ export function MakeHumanWardrobePanel({
             <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
             <span>Pesquisando catálogo...</span>
           </div>
-        ) : catalogItems.length === 0 ? (
+        ) : visibleCatalogItems.length === 0 ? (
           <div className="py-6 text-center text-xs text-slate-500">
             Nenhum asset encontrado para essa busca.
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            {catalogItems.map((item) => {
+            {visibleCatalogItems.map((item) => {
               const isBusy = loadingNids.has(item.nid);
               const isEq = equippedNids.has(item.nid);
+              const isSuspicious = Boolean(item.isSuspiciousSourceMesh);
               return (
                 <button
                   key={item.nid}
@@ -888,7 +1210,9 @@ export function MakeHumanWardrobePanel({
                   className={`group flex flex-col rounded-lg overflow-hidden border text-left transition-colors cursor-pointer bg-[#0E1117] ${
                     isEq
                       ? 'border-emerald-500/70 ring-1 ring-emerald-500/30'
-                      : 'border-slate-800 hover:border-amber-500/60'
+                      : isSuspicious
+                        ? 'border-amber-500/55 hover:border-amber-400'
+                        : 'border-slate-800 hover:border-amber-500/60'
                   }`}
                 >
                   <div className="relative aspect-square w-full bg-slate-900 overflow-hidden">
@@ -898,9 +1222,20 @@ export function MakeHumanWardrobePanel({
                       loading="lazy"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                     />
-                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-[9px] font-mono text-slate-300">
+                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/85 text-[9px] font-mono text-slate-200">
                       {item.license}
                     </span>
+                    <div className="absolute bottom-1 left-1 right-1 flex items-center justify-between gap-1">
+                      <BasemeshBadge basemesh={item.basemesh} />
+                      {isSuspicious && (
+                        <span
+                          className="px-1 py-0.5 rounded bg-amber-500/90 text-slate-950 text-[8px] font-bold leading-none truncate"
+                          title={item.suspiciousReasons?.join(' | ') || 'Malha suspeita — testar no preview'}
+                        >
+                          malha suspeita
+                        </span>
+                      )}
+                    </div>
                     {isBusy && (
                       <div className="absolute inset-0 bg-slate-950/75 flex items-center justify-center">
                         <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
@@ -916,7 +1251,16 @@ export function MakeHumanWardrobePanel({
                     <div className="text-[11px] font-medium text-slate-200 truncate" title={item.title}>
                       {item.title}
                     </div>
-                    <div className="text-[9px] text-slate-500 truncate">{item.rawCategory}</div>
+                    <div className="text-[9px] text-slate-400 truncate" title={`Autor: ${item.author}`}>
+                      por {item.author || 'MakeHuman'}
+                    </div>
+                    {isSuspicious ? (
+                      <div className="text-[8px] font-semibold text-amber-300 truncate">
+                        malha suspeita — testar no preview
+                      </div>
+                    ) : (
+                      <div className="text-[9px] text-slate-500 truncate">{item.rawCategory}</div>
+                    )}
                   </div>
                 </button>
               );

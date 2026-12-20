@@ -29,7 +29,12 @@ import {
 import {
   buildFittedMhCloSkinnedMesh,
   type EquippedMakeHumanAsset,
+  type FittedAssetReport,
 } from './MhCloFitter';
+import {
+  DEFAULT_EYE_IRIS_DISC_PCT,
+  drawCalibratedEyeDisc,
+} from '../utils/eyeMaterialPacks';
 
 export interface BonesMap {
   [name: string]: THREE.Bone;
@@ -48,6 +53,8 @@ export interface BuiltCharacterRig {
   bonesMap: BonesMap;
   styledMeshes: Array<{ mesh: THREE.Mesh; baseHex: string; slotTag: string }>;
   outlineMeshes: THREE.Mesh[];
+  distortionAlertMeshes?: THREE.Mesh[];
+  fitReports?: Record<number, FittedAssetReport>;
   sculptableParts: Record<string, SculptablePart>;
   applyExpressions: (expr: FacialExpressionWeights) => void;
   totalHeight: number;
@@ -69,14 +76,22 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Generates a crisp 256x256 procedural anatomical eyeball texture (warm sclera,
- * radial iris fibers in eyeHex, dark limbal ring, obsidian pupil, and dual specular catchlights).
+ * Generates a crisp 256x256 calibrated anatomical eyeball texture using the
+ * selected MPFB2 eye pack preset and iris disc diameter % (default 52% = 245 px on 1024x1024 UV),
+ * preserving deep obsidian black pupils and visible sclera corners.
  */
 const eyeTextureCache = new Map<string, THREE.CanvasTexture>();
 
-function getProceduralEyeTexture(eyeHex: string, isAnime: boolean): THREE.CanvasTexture | null {
+function getProceduralEyeTexture(
+  eyeHex: string,
+  isAnime: boolean,
+  eyePack?: string,
+  eyeTexture?: string,
+  irisDiscPct = DEFAULT_EYE_IRIS_DISC_PCT
+): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
-  const cacheKey = `${eyeHex}_${isAnime ? 'a' : 'r'}`;
+  const pct = Math.round(clamp(irisDiscPct || DEFAULT_EYE_IRIS_DISC_PCT, 30, 72));
+  const cacheKey = `${eyeHex}_${isAnime ? 'a' : 'r'}_${eyePack || ''}_${eyeTexture || ''}_${pct}`;
   const existing = eyeTextureCache.get(cacheKey);
   if (existing) return existing;
 
@@ -87,79 +102,14 @@ function getProceduralEyeTexture(eyeHex: string, isAnime: boolean): THREE.Canvas
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-
-  // Warm natural sclera with subtle outer shading
-  const scleraGrad = ctx.createRadialGradient(cx, cy, size * 0.14, cx, cy, size * 0.5);
-  scleraGrad.addColorStop(0, '#FCFBF9');
-  scleraGrad.addColorStop(0.75, '#F2EFEA');
-  scleraGrad.addColorStop(1.0, '#D4CFC8');
-  ctx.fillStyle = scleraGrad;
-  ctx.fillRect(0, 0, size, size);
-
-  const irisR = size * (isAnime ? 0.255 : 0.215);
-  const irisCol = new THREE.Color(eyeHex || '#3B5998');
-  const irisDark = irisCol.clone().multiplyScalar(0.42);
-  const irisBright = irisCol.clone().lerp(new THREE.Color('#FFFFFF'), 0.28);
-
-  // Outer limbal ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, irisR * 1.07, 0, Math.PI * 2);
-  ctx.fillStyle = `#${irisDark.getHexString()}`;
-  ctx.fill();
-
-  // Main iris gradient
-  const irisGrad = ctx.createRadialGradient(cx, cy + irisR * 0.12, irisR * 0.18, cx, cy, irisR);
-  irisGrad.addColorStop(0, `#${irisBright.getHexString()}`);
-  irisGrad.addColorStop(0.55, `#${irisCol.getHexString()}`);
-  irisGrad.addColorStop(0.92, `#${irisDark.getHexString()}`);
-  ctx.beginPath();
-  ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
-  ctx.fillStyle = irisGrad;
-  ctx.fill();
-
-  // Subtle radial iris striations
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * irisR * 0.42, Math.sin(a) * irisR * 0.42);
-    ctx.lineTo(Math.cos(a) * irisR * 0.88, Math.sin(a) * irisR * 0.88);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Upper eyelid subtle shadow across top of iris
-  const lidShadow = ctx.createLinearGradient(0, cy - irisR, 0, cy + irisR * 0.2);
-  lidShadow.addColorStop(0, 'rgba(10, 12, 20, 0.55)');
-  lidShadow.addColorStop(0.55, 'rgba(10, 12, 20, 0.12)');
-  lidShadow.addColorStop(1, 'rgba(10, 12, 20, 0)');
-  ctx.beginPath();
-  ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
-  ctx.fillStyle = lidShadow;
-  ctx.fill();
-
-  // Crisp pupil
-  const pupilR = irisR * (isAnime ? 0.44 : 0.40);
-  ctx.beginPath();
-  ctx.arc(cx, cy, pupilR, 0, Math.PI * 2);
-  ctx.fillStyle = '#08090E';
-  ctx.fill();
-
-  // Dual catchlights (graphic novel / anime sparkle)
-  ctx.beginPath();
-  ctx.arc(cx + irisR * 0.28, cy - irisR * 0.28, irisR * 0.16, 0, Math.PI * 2);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.arc(cx - irisR * 0.26, cy + irisR * 0.24, irisR * 0.085, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(224, 242, 254, 0.85)';
-  ctx.fill();
+  drawCalibratedEyeDisc(ctx, size, {
+    irisHex: eyeHex || '#5F6F7E',
+    pack: eyePack,
+    textureFile: eyeTexture,
+    irisDiscPct: pct,
+    isAnime,
+    mode: 'uv_1024',
+  });
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -691,18 +641,21 @@ export function buildParametricHuman(
   applySavedSculptDeltas(bodySculptPart, sculptDeltas.body);
   sculptableParts.body = bodySculptPart;
 
-  // 4. Build Real Sculpted Eyeballs (with crisp iris/pupil/catchlight texture + heterochromia support!)
+  // 4. Build Real Sculpted Eyeballs (calibrated iris disc %, eye texture packs & heterochromia!)
   const isAnime = styleFamily === 'anime';
+  const irisDiscPct = mp.eye_iris_disc_pct ?? DEFAULT_EYE_IRIS_DISC_PCT;
   for (const eyeSide of ['eye_l', 'eye_r'] as const) {
     const eyeHex = eyeSide === 'eye_l' ? mp.eye_left_hex : mp.eye_right_hex;
-    const eyeTex = getProceduralEyeTexture(eyeHex, isAnime);
+    const eyePack = eyeSide === 'eye_l' ? mp.eye_left_pack : mp.eye_right_pack;
+    const eyeTexture = eyeSide === 'eye_l' ? mp.eye_left_texture : mp.eye_right_texture;
+    const eyeTex = getProceduralEyeTexture(eyeHex, isAnime, eyePack, eyeTexture, irisDiscPct);
     const eyePart = extractPartGeometry(assets, evalState.positions, assets.parts[eyeSide], true);
     const eyeMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       map: eyeTex,
       emissive: '#FFFFFF',
       emissiveMap: eyeTex,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.16,
       roughness: 0.14,
       metalness: 0.02,
     });
@@ -769,10 +722,12 @@ export function buildParametricHuman(
     headBone.add(skullPivot);
   }
 
-  // 7b. Attach real MakeHuman Community .mhclo clothes & hairstyles fitted 1:1 to morphed mesh + 53-bone skeleton
+  // 7b. Attach real MakeHuman Community .mhclo clothes, hairstyles, beards & accessories fitted 1:1 to morphed mesh + 53-bone skeleton
+  const fitReports: Record<number, FittedAssetReport> = {};
+  const distortionAlertMeshes: THREE.Mesh[] = [];
   for (const eq of equippedMhAssets) {
     try {
-      const clothMesh = buildFittedMhCloSkinnedMesh(
+      const { mesh: clothMesh, report } = buildFittedMhCloSkinnedMesh(
         eq,
         assets,
         evalState,
@@ -783,10 +738,16 @@ export function buildParametricHuman(
         styledMeshes,
         outlineMeshes
       );
+      fitReports[eq.nid] = report;
       rootGroup.add(clothMesh);
       const outMesh = clothMesh.userData.outlineMesh as THREE.Mesh | undefined;
       if (outMesh) {
         rootGroup.add(outMesh);
+      }
+      const alertMesh = clothMesh.userData.distortionAlertMesh as THREE.Mesh | undefined;
+      if (alertMesh) {
+        rootGroup.add(alertMesh);
+        distortionAlertMeshes.push(alertMesh);
       }
     } catch (err) {
       console.warn(`Falha ao encaixar asset MakeHuman #${eq.nid}:`, err);
@@ -825,7 +786,7 @@ export function buildParametricHuman(
   let triangleCount = 0;
   rootGroup.traverse((obj) => {
     const m = obj as THREE.Mesh;
-    if (m.isMesh && m.geometry) {
+    if (m.isMesh && m.geometry && !m.userData?.isDistortionAlert) {
       const idx = m.geometry.index;
       const pos = m.geometry.attributes.position;
       triangleCount += idx ? idx.count / 3 : pos ? pos.count / 3 : 0;
@@ -838,6 +799,8 @@ export function buildParametricHuman(
     bonesMap,
     styledMeshes,
     outlineMeshes,
+    distortionAlertMeshes,
+    fitReports,
     sculptableParts,
     applyExpressions,
     totalHeight: evalState.totalHeight,

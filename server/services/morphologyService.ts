@@ -71,6 +71,7 @@ export async function generateMorphologyFromPromptAndImage(opts: {
       params: {
         type: 'object',
         properties: {
+          gender: { type: 'string', enum: ['male', 'female'] },
           height_m: { type: 'number' },
           head_scale: { type: 'number' },
           neck_length: { type: 'number' },
@@ -155,6 +156,7 @@ export async function generateMorphologyFromPromptAndImage(opts: {
           noir_ink_crevice: { type: 'number' },
         },
         required: [
+          'gender',
           'height_m',
           'head_scale',
           'shoulder_width',
@@ -218,34 +220,54 @@ Regras de calibração:
     { type: 'image'; mime_type: string; data: string } | { type: 'text'; text: string }
   > = [];
   if (opts.imageBuffer && opts.imageMimeType) {
+    const normalizedMime =
+      opts.imageMimeType === 'image/jpg' ? 'image/jpeg' : opts.imageMimeType;
     inputParts.push({
       type: 'image',
-      mime_type: opts.imageMimeType,
+      mime_type: normalizedMime,
       data: opts.imageBuffer.toString('base64'),
     });
   }
   inputParts.push({ type: 'text', text: textPrompt });
 
-  const interaction = await ai.interactions.create(
-    {
-      model: 'gemini-3.5-flash-lite',
-      input: inputParts,
-      generation_config: {
-        thinking_level: 'minimal',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema,
-      },
-      store: false,
-    },
-    { timeout: 25_000 }
-  );
+  let interaction: Awaited<ReturnType<typeof ai.interactions.create>> | null = null;
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: 'gemini-3.5-flash-lite',
+          input: inputParts,
+          generation_config: {
+            thinking_level: 'minimal',
+          },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema,
+          },
+          store: false,
+        },
+        { timeout: 45_000 }
+      );
+      break;
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        /timeout|aborted|429|500|502|503|504|ECONNRESET|fetch failed/i.test(msg);
+      if (!isTransient || attempt === 1) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  }
 
-  const rawText = interaction.output_text?.trim();
+  const rawText = interaction?.output_text?.trim();
   if (!rawText) {
-    throw new Error('A IA não retornou um esquema de morfologia válido.');
+    throw lastErr instanceof Error
+      ? lastErr
+      : new Error('A IA não retornou um esquema de morfologia válido.');
   }
 
   const parsed = JSON.parse(rawText);

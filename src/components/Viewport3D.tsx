@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import type {
   AnimationClipName,
   FacialExpressionWeights,
@@ -31,7 +32,7 @@ import {
   buildRigFromUploadedBaseMesh,
   type UploadedBaseMeshAsset,
 } from '../three/CustomBaseMeshLoader';
-import type { EquippedMakeHumanAsset } from '../three/MhCloFitter';
+import type { EquippedMakeHumanAsset, FittedAssetReport } from '../three/MhCloFitter';
 import { applyBvhClipToRig, type ParsedBvhClip } from '../three/MakeHumanBvhRetargeter';
 import { getAnimationMeta } from '../three/GameActionAnimations';
 import { syncPreviewPropOnRig } from '../three/HeldPropPreview';
@@ -120,6 +121,7 @@ interface Viewport3DProps {
   kitGarmentColors?: Record<string, ColorOverridePair>;
   onSculptCommit?: (nextDeltas: SculptDeltasMap) => void;
   onStatsChange?: (stats: { triangles: number; bones: number }) => void;
+  onFitReportsChange?: (reports: Record<number, FittedAssetReport>) => void;
 }
 
 const isSoftwareGl = (() => {
@@ -162,6 +164,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     kitGarmentColors = {},
     onSculptCommit,
     onStatsChange,
+    onFitReportsChange,
   },
   ref
 ) {
@@ -169,6 +172,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const [contextLost, setContextLost] = useState(false);
   const [mhAssetsReady, setMhAssetsReady] = useState(() => Boolean(getCachedMakeHumanAssets()));
   const [mhLoadError, setMhLoadError] = useState<string | null>(null);
+  const [liveFitReports, setLiveFitReports] = useState<Record<number, FittedAssetReport>>({});
+  const [showDistortionOverlay, setShowDistortionOverlay] = useState(true);
+  const showDistortionOverlayRef = useRef(showDistortionOverlay);
+  showDistortionOverlayRef.current = showDistortionOverlay;
+  const onFitReportsChangeRef = useRef(onFitReportsChange);
+  onFitReportsChangeRef.current = onFitReportsChange;
 
   useEffect(() => {
     if (mhAssetsReady) return;
@@ -257,9 +266,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       const target = subjectRootRef.current;
       if (!target) return { riggedBase64: '', showcaseBase64: '' };
 
-      // Temporarily detach test preview props so exported Godot GLB stays 100% clean
+      // Temporarily detach test preview props & hide distortion alert wireframes so exported Godot GLB stays 100% clean
       for (const entry of rigsRef.current) {
         syncPreviewPropOnRig(entry.rig.bonesMap, 'none', false);
+        for (const am of entry.rig.distortionAlertMeshes || []) {
+          am.visible = false;
+        }
       }
 
       const firstEntry = rigsRef.current[0];
@@ -278,10 +290,13 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       const firstRigRoot = firstEntry?.rig.rootGroup || target;
       const riggedBase64 = await exportObjectToGlbBase64(firstRigRoot, bakedClips);
 
-      // Restore test preview props in live viewport
+      // Restore test preview props & alert overlay visibility in live viewport
       const activeProp = st.activeBvhClip ? 'none' : getAnimationMeta(st.activeClip).prop;
       for (const entry of rigsRef.current) {
         syncPreviewPropOnRig(entry.rig.bonesMap, activeProp, st.showPreviewProps);
+        for (const am of entry.rig.distortionAlertMeshes || []) {
+          am.visible = showDistortionOverlayRef.current;
+        }
       }
 
       return { riggedBase64, showcaseBase64 };
@@ -336,7 +351,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setSize(container.clientWidth || 800, container.clientHeight || 540);
+    renderer.setSize(container.clientWidth || 800, container.clientHeight || 540, false);
 
     const canvas = renderer.domElement;
     canvas.style.display = 'block';
@@ -584,13 +599,23 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     canvas.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', finishClayStroke);
 
+    let resizeRafId = 0;
+    let lastResizeW = container.clientWidth || 0;
+    let lastResizeH = container.clientHeight || 0;
     const ro = new ResizeObserver(() => {
-      if (!container) return;
-      const w = container.clientWidth;
-      const h = Math.max(1, container.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (!container) return;
+        const w = Math.round(container.clientWidth);
+        const h = Math.round(container.clientHeight);
+        if (w <= 0 || h <= 0 || (w === lastResizeW && h === lastResizeH)) return;
+        lastResizeW = w;
+        lastResizeH = h;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      });
     });
     ro.observe(container);
 
@@ -676,6 +701,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
     return () => {
       cancelAnimationFrame(frameId);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
       clearTimeout(frameId);
       ro.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
@@ -924,8 +950,19 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
         syncPreviewPropOnRig(rig.bonesMap, propType, animStateRef.current.showPreviewProps);
         rigsRef.current.push({ rig, baseHipY });
 
-        if (i === 0 && onStatsChange) {
-          onStatsChange({ triangles: rig.triangleCount, bones: rig.boneCount });
+        for (const am of rig.distortionAlertMeshes || []) {
+          am.visible = showDistortionOverlayRef.current;
+        }
+
+        if (i === 0) {
+          if (onStatsChange) {
+            onStatsChange({ triangles: rig.triangleCount, bones: rig.boneCount });
+          }
+          const nextReports = rig.fitReports || {};
+          setLiveFitReports(nextReports);
+          if (onFitReportsChangeRef.current) {
+            onFitReportsChangeRef.current(nextReports);
+          }
         }
 
         if (showSkeleton || activeStage === 5) {
@@ -1067,6 +1104,19 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     }
   }, [equippedMhAssets, accessoryColors, kitGarmentColors]);
 
+  // Toggle alert wireframe overlay visibility on distorted MakeHuman pieces without rebuilding geometry
+  useEffect(() => {
+    for (const entry of rigsRef.current) {
+      for (const am of entry.rig.distortionAlertMeshes || []) {
+        am.visible = showDistortionOverlay;
+      }
+    }
+  }, [showDistortionOverlay]);
+
+  const distortedReports = Object.values(liveFitReports).filter(
+    (r) => r.status === 'distorcao_visivel'
+  );
+
   return (
     <div
       className={`relative w-full h-full min-h-[460px] bg-[#0E1117] overflow-hidden rounded-xl border border-slate-800/80 ${
@@ -1077,6 +1127,53 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       {sculptBrush.mode !== 'orbit' && (
         <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/40 text-[11px] font-medium text-amber-200">
           Modo Escultura ativo ({sculptBrush.mode}) · Botão esquerdo esculpe · Botão direito gira a câmera
+        </div>
+      )}
+      {distortedReports.length > 0 && (
+        <div className="absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-md rounded-lg bg-slate-950/90 backdrop-blur border border-rose-500/60 p-2.5 shadow-lg flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Distorção visível no encaixe ({distortedReports.length}{' '}
+                {distortedReports.length === 1 ? 'peça' : 'peças'})
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowDistortionOverlay((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer shrink-0 ${
+                showDistortionOverlay
+                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+              title="Mostrar ou ocultar destaque wireframe de alerta sobre as peças distorcidas"
+            >
+              {showDistortionOverlay ? (
+                <>
+                  <Eye className="w-3 h-3" />
+                  <span>Destaque: ON</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-3 h-3" />
+                  <span>Destaque: OFF</span>
+                </>
+              )}
+            </button>
+          </div>
+          <div className="flex flex-col gap-1 max-h-24 overflow-y-auto pr-1">
+            {distortedReports.map((rep) => (
+              <div key={rep.nid} className="text-[10px] text-slate-200 leading-snug">
+                <strong className="text-rose-200">{rep.title}</strong>{' '}
+                <span className="text-slate-400">(NID {rep.nid}):</span>{' '}
+                <span className="text-amber-200/90">{rep.reasons.join(' · ')}</span>
+              </div>
+            ))}
+          </div>
+          <div className="text-[9px] text-slate-400">
+            Inspecione no preview 3D e decida livremente se mantém ou troca a peça — o status é gravado na ficha .md.
+          </div>
         </div>
       )}
       {!customBaseMesh && !mhAssetsReady && !mhLoadError && (

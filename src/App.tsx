@@ -51,7 +51,7 @@ import {
 import { cloneSculptDeltas } from './three/SculptEngine';
 import { loadMakeHumanAssets } from './three/MakeHumanLoader';
 import type { UploadedBaseMeshAsset } from './three/CustomBaseMeshLoader';
-import type { EquippedMakeHumanAsset } from './three/MhCloFitter';
+import type { EquippedMakeHumanAsset, FittedAssetReport } from './three/MhCloFitter';
 import type { ColorOverridePair } from './three/AccessoryBuilder';
 import { downloadCharacterMarkdown } from './utils/characterMarkdownExporter';
 
@@ -114,6 +114,7 @@ export default function App() {
   const [sceneLight, setSceneLight] = useState<SceneLightSettings>(DEFAULT_SCENE_LIGHT);
   const [customBaseMesh, setCustomBaseMesh] = useState<UploadedBaseMeshAsset | null>(null);
   const [equippedMhAssets, setEquippedMhAssets] = useState<EquippedMakeHumanAsset[]>([]);
+  const [mhFitReports, setMhFitReports] = useState<Record<number, FittedAssetReport>>({});
   const [triangleCount, setTriangleCount] = useState<number>(0);
   const [boneCount, setBoneCount] = useState<number>(53);
   const [savingMorphology, setSavingMorphology] = useState(false);
@@ -234,6 +235,7 @@ export default function App() {
     }
     setSculptHistory([]);
     setEquippedMhAssets([]);
+    setMhFitReports({});
     setAccessoryColors({});
     setKitGarmentColors({});
   };
@@ -425,6 +427,7 @@ export default function App() {
       morphologyParams,
       facialExpressions,
       equippedMhAssets,
+      mhFitReports,
       selectedKitIndex,
       kitGarmentColors,
       enabledAccessoryIds,
@@ -803,6 +806,7 @@ export default function App() {
                     setTriangleCount(st.triangles);
                     setBoneCount(st.bones);
                   }}
+                  onFitReportsChange={setMhFitReports}
                 />
               </div>
 
@@ -967,6 +971,7 @@ export default function App() {
                 <GodotExporterPanel
                   projectState={projectState}
                   activeShader={activeShaderPreset}
+                  shaderUniforms={shaderUniforms}
                   onDownloadZip={handleDownloadZip}
                   onDownloadGlb={handleDownloadGlb}
                   onDownloadMarkdown={handleDownloadMarkdown}
@@ -1038,6 +1043,7 @@ export default function App() {
               onUploadCustomBaseMesh={setCustomBaseMesh}
               hasProjectSheet={projectState.sheets.length > 0}
               equippedMhAssets={equippedMhAssets}
+              mhFitReports={mhFitReports}
               onChangeEquippedMhAssets={setEquippedMhAssets}
               projectAccessories={projectState.accessories}
               enabledAccessoryIds={enabledAccessoryIds}

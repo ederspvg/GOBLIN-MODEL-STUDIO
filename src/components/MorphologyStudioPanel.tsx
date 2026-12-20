@@ -40,7 +40,7 @@ import { MakeHumanWardrobePanel } from './MakeHumanWardrobePanel';
 import { AnimationStudioPanel } from './AnimationStudioPanel';
 import { EyeColorControlCard } from './EyeColorControlCard';
 import type { UploadedBaseMeshAsset } from '../three/CustomBaseMeshLoader';
-import type { EquippedMakeHumanAsset } from '../three/MhCloFitter';
+import type { EquippedMakeHumanAsset, FittedAssetReport } from '../three/MhCloFitter';
 import type { ParsedBvhClip } from '../three/MakeHumanBvhRetargeter';
 import type { ColorOverridePair } from '../three/AccessoryBuilder';
 
@@ -80,6 +80,7 @@ interface MorphologyStudioPanelProps {
   onUploadCustomBaseMesh: (asset: UploadedBaseMeshAsset | null) => void;
   hasProjectSheet: boolean;
   equippedMhAssets: EquippedMakeHumanAsset[];
+  mhFitReports?: Record<number, FittedAssetReport>;
   onChangeEquippedMhAssets: (next: EquippedMakeHumanAsset[]) => void;
   projectAccessories: AccessoryRecord[];
   enabledAccessoryIds: Set<string>;
@@ -283,6 +284,7 @@ export function MorphologyStudioPanel({
   onUploadCustomBaseMesh,
   hasProjectSheet,
   equippedMhAssets,
+  mhFitReports,
   onChangeEquippedMhAssets,
   projectAccessories,
   enabledAccessoryIds,
@@ -370,7 +372,7 @@ export function MorphologyStudioPanel({
       fd.append('style_family', styleFamily);
       fd.append('save_as_preset', String(aiSavePreset));
       if (aiFile) {
-        const compressed = await compressImageFile(aiFile);
+        const compressed = await compressImageFile(aiFile, 960, 0.78, 220 * 1024);
         fd.append('referenceImage', compressed);
       }
 
@@ -781,9 +783,12 @@ export function MorphologyStudioPanel({
                   <EyeColorControlCard
                     eyeLeftHex={params.eye_left_hex}
                     eyeRightHex={params.eye_right_hex}
-                    onChangeEyes={(leftHex, rightHex) =>
-                      onChangeParams({ ...params, eye_left_hex: leftHex, eye_right_hex: rightHex })
-                    }
+                    eyeLeftPack={params.eye_left_pack}
+                    eyeLeftTexture={params.eye_left_texture}
+                    eyeRightPack={params.eye_right_pack}
+                    eyeRightTexture={params.eye_right_texture}
+                    eyeIrisDiscPct={params.eye_iris_disc_pct}
+                    onChangeEyeConfig={(patch) => onChangeParams({ ...params, ...patch })}
                     onFocusFace={onFocusFace}
                   />
                   <SliderRow label="Escala da Cabeça" value={params.head_scale} min={0.78} max={1.42} onChange={(v) => setNum('head_scale', v)} />
@@ -879,9 +884,12 @@ export function MorphologyStudioPanel({
                   <EyeColorControlCard
                     eyeLeftHex={params.eye_left_hex}
                     eyeRightHex={params.eye_right_hex}
-                    onChangeEyes={(leftHex, rightHex) =>
-                      onChangeParams({ ...params, eye_left_hex: leftHex, eye_right_hex: rightHex })
-                    }
+                    eyeLeftPack={params.eye_left_pack}
+                    eyeLeftTexture={params.eye_left_texture}
+                    eyeRightPack={params.eye_right_pack}
+                    eyeRightTexture={params.eye_right_texture}
+                    eyeIrisDiscPct={params.eye_iris_disc_pct}
+                    onChangeEyeConfig={(patch) => onChangeParams({ ...params, ...patch })}
                     onFocusFace={onFocusFace}
                   />
 
@@ -916,6 +924,7 @@ export function MorphologyStudioPanel({
             projectId={projectId}
             hasProjectSheet={hasProjectSheet}
             equippedAssets={equippedMhAssets}
+            fitReports={mhFitReports}
             onChangeEquippedAssets={onChangeEquippedMhAssets}
             baseHairHex={params.hair_hex}
             baseHairAccentHex={params.hair_accent_hex}
@@ -928,9 +937,12 @@ export function MorphologyStudioPanel({
             onChangeAccessoryColor={onChangeAccessoryColor}
             eyeLeftHex={params.eye_left_hex}
             eyeRightHex={params.eye_right_hex}
-            onChangeEyes={(leftHex, rightHex) =>
-              onChangeParams({ ...params, eye_left_hex: leftHex, eye_right_hex: rightHex })
-            }
+            eyeLeftPack={params.eye_left_pack}
+            eyeLeftTexture={params.eye_left_texture}
+            eyeRightPack={params.eye_right_pack}
+            eyeRightTexture={params.eye_right_texture}
+            eyeIrisDiscPct={params.eye_iris_disc_pct}
+            onChangeEyeConfig={(patch) => onChangeParams({ ...params, ...patch })}
             onFocusFace={onFocusFace}
             onDownloadMarkdown={onDownloadMarkdown}
           />

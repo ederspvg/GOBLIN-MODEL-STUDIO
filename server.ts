@@ -22,6 +22,7 @@ import {
   fetchAndParseMakeHumanAsset,
   getCachedMakeHumanTexture,
   matchMakeHumanAssetsFromImage,
+  probeBasemeshBatch,
   searchMakeHumanCatalog,
   type MakeHumanAssetSlot,
 } from './server/services/makehumanAssetsService.ts';
@@ -44,7 +45,7 @@ import type {
   StyleFamily,
 } from './src/types/character.ts';
 
-const ALLOWED_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const ALLOWED_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 const upload = multer({
@@ -452,6 +453,8 @@ async function startServer() {
     '/api/projects/:id/morphology/generate',
     upload.single('referenceImage'),
     async (req, res) => {
+      req.setTimeout(90_000);
+      res.setTimeout(90_000);
       try {
         const projectId = req.params.id;
         const existing = Repository.getProject(projectId);
@@ -632,6 +635,17 @@ async function startServer() {
       const limit = Math.max(1, Math.min(80, Number(req.query.limit || 24)));
       const result = searchMakeHumanCatalog({ q, slot, cc0Only, limit });
       res.json(result);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/makehuman-assets/probe-basemesh', async (req, res) => {
+    try {
+      const rawNids = Array.isArray(req.body?.nids) ? req.body.nids : [];
+      const nids = rawNids.map((n: unknown) => Number(n)).filter((n: number) => Number.isInteger(n) && n > 0);
+      const results = await probeBasemeshBatch(nids);
+      res.json({ results });
     } catch (err: unknown) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }

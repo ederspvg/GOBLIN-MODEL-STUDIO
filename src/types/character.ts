@@ -372,6 +372,11 @@ export interface MorphologyParams {
   hair_volume: number;       // 0.60 .. 1.50
   eye_left_hex: string;
   eye_right_hex: string;     // allows heterochromia (e.g. Dimitri)
+  eye_left_pack?: string;    // e.g. system_eye_materials01
+  eye_left_texture?: string; // e.g. brown_dark_eye.png
+  eye_right_pack?: string;   // e.g. system_eye_materials02
+  eye_right_texture?: string;// e.g. amber_wolf_eye.png
+  eye_iris_disc_pct?: number;// 30..72 % of eyeball diameter (default 52% = 245px on 1024²)
   underwear_hex: string;
   underwear_style: UnderwearStyleId;
   facial_scar: number;       // 0.00 .. 1.00 (noir/claw scar accent on face)

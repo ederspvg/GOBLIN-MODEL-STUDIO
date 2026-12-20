@@ -20,6 +20,15 @@ export type MakeHumanSlot =
   | 'underwear'
   | 'accessory';
 
+export type MakeHumanBasemesh = 'hm09' | 'hm08' | 'unknown';
+
+export interface MakeHumanFileHashes {
+  mhclo: string;
+  obj: string;
+  mhmat: string | null;
+  diffuse: string | null;
+}
+
 export interface MakeHumanAssetSourceUrls {
   pageUrl: string;
   mhcloUrl: string;
@@ -30,14 +39,68 @@ export interface MakeHumanAssetSourceUrls {
   renderUrl: string;
 }
 
+export interface SourceMeshStats {
+  vertexCount: number;
+  faceCount: number;
+  triCount: number;
+  edgeCount: number;
+  bbox: {
+    min: [number, number, number];
+    max: [number, number, number];
+    size: [number, number, number];
+  };
+  medianEdgeLength: number;
+  maxEdgeLength: number;
+  longEdgeRatioPct: number;
+  maxToMedianRatio: number;
+  isSuspiciousSourceMesh: boolean;
+  suspiciousReasons: string[];
+}
+
+export type TargetFitStatus = 'encaixe_ok' | 'distorcao_visivel';
+
+export interface FittedAssetReport {
+  nid: number;
+  title: string;
+  slot: MakeHumanSlot;
+  status: TargetFitStatus;
+  severity: 'ok' | 'warning' | 'severe';
+  reasons: string[];
+  fittedBbox: {
+    min: [number, number, number];
+    max: [number, number, number];
+    size: [number, number, number];
+  };
+  fittedMedianEdgeM: number;
+  fittedMaxEdgeM: number;
+  fittedLongEdgePct: number;
+  fittedMaxToMedian: number;
+  penetrationPct: number;
+  degenerateTriPct: number;
+  outOfBoundsMeters: number;
+  outOfRangeBindings: number;
+  sourceSuspicious: boolean;
+}
+
 export interface ParsedMhCloAsset {
+  cacheSchemaVersion?: number;
   nid: number;
   title: string;
   slot: MakeHumanSlot;
   rawCategory?: string;
   author?: string;
   license: string;
+  basemesh?: MakeHumanBasemesh;
+  rawBasemesh?: string;
   sourceUrls?: MakeHumanAssetSourceUrls;
+  fileHashes?: MakeHumanFileHashes;
+  objVertexCount?: number;
+  objFaceCount?: number;
+  objTriCount?: number;
+  sourceMeshStats?: SourceMeshStats;
+  diffuseAvgRgb?: [number, number, number];
+  diffuseAvgHex?: string;
+  diffuseAvgSource?: 'png_pixels' | 'mhmat_diffuse_color' | 'fallback';
   zDepth: number;
   xScale: [number, number, number];
   yScale: [number, number, number];
@@ -70,7 +133,7 @@ const textureCache = new Map<string, THREE.Texture>();
 
 export async function fetchParsedMhCloAsset(nid: number): Promise<ParsedMhCloAsset> {
   const cached = parsedAssetCache.get(nid);
-  if (cached) return cached;
+  if (cached && cached.sourceMeshStats) return cached;
   const res = await fetch(`/api/makehuman-assets/mesh/${nid}`);
   const data = await res.json();
   if (!res.ok) {
@@ -102,11 +165,56 @@ function safeBaseIdx(v: number, maxVerts: number): number {
 }
 
 /**
- * Fits a real MakeHuman Community .mhclo + .obj clothing or hair asset onto the
- * morphed 19,158-vertex MakeHuman base mesh using MakeHuman's exact barycentric
- * attachment algorithm, interpolates exact 53-bone skin weights from the underlying
- * base vertices, and binds it directly to the character's Skeleton with our active
- * 2D Noir / Anime / HQ / Arcane shader & movable scene lamp!
+ * Computes fast vertex normals for the active morphed MakeHuman base body
+ * so we can measure whether fitted garment vertices clip inside the body.
+ */
+function computeBaseBodyNormals(
+  basePos: Float32Array,
+  bodyIndices: Uint16Array | Uint32Array,
+  vertexCount: number
+): Float32Array {
+  const norms = new Float32Array(vertexCount * 3);
+  for (let t = 0; t + 2 < bodyIndices.length; t += 3) {
+    const ia = bodyIndices[t] * 3;
+    const ib = bodyIndices[t + 1] * 3;
+    const ic = bodyIndices[t + 2] * 3;
+    const abx = basePos[ib] - basePos[ia];
+    const aby = basePos[ib + 1] - basePos[ia + 1];
+    const abz = basePos[ib + 2] - basePos[ia + 2];
+    const acx = basePos[ic] - basePos[ia];
+    const acy = basePos[ic + 1] - basePos[ia + 1];
+    const acz = basePos[ic + 2] - basePos[ia + 2];
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    norms[ia] += nx;
+    norms[ia + 1] += ny;
+    norms[ia + 2] += nz;
+    norms[ib] += nx;
+    norms[ib + 1] += ny;
+    norms[ib + 2] += nz;
+    norms[ic] += nx;
+    norms[ic + 1] += ny;
+    norms[ic + 2] += nz;
+  }
+  for (let i = 0; i < vertexCount; i++) {
+    const o = i * 3;
+    const len = Math.hypot(norms[o], norms[o + 1], norms[o + 2]);
+    if (len > 1e-6) {
+      norms[o] /= len;
+      norms[o + 1] /= len;
+      norms[o + 2] /= len;
+    }
+  }
+  return norms;
+}
+
+/**
+ * Fits a real MakeHuman Community .mhclo + .obj clothing, hair, beard, or accessory asset
+ * onto the active morphed 19,158-vertex MakeHuman base mesh using MakeHuman's exact barycentric
+ * attachment algorithm, interpolates exact 53-bone skin weights, applies layer micro-offset,
+ * evaluates real post-fit geometry diagnostics (stretch, collapse, penetration, bbox overshoot),
+ * and attaches a toggleable alert wireframe highlight if visible distortion is detected.
  */
 export function buildFittedMhCloSkinnedMesh(
   equipped: EquippedMakeHumanAsset,
@@ -118,7 +226,7 @@ export function buildFittedMhCloSkinnedMesh(
   lighting: ViewportLightingConfig,
   styledMeshes: Array<{ mesh: THREE.Mesh; baseHex: string; slotTag: string }>,
   outlineMeshes: THREE.Mesh[]
-): THREE.SkinnedMesh {
+): { mesh: THREE.SkinnedMesh; report: FittedAssetReport } {
   const parsed = equipped.parsed;
   const basePos = evalState.positions;
   const maxBaseV = mhAssets.vertexCount;
@@ -137,6 +245,28 @@ export function buildFittedMhCloSkinnedMesh(
   const sy = measureAxisScale(parsed.yScale, 1);
   const sz = measureAxisScale(parsed.zScale, 2);
 
+  // Compute active morphed body bbox & vertex normals for live post-fit distortion diagnostics
+  let bodyMinX = Infinity;
+  let bodyMinY = Infinity;
+  let bodyMinZ = Infinity;
+  let bodyMaxX = -Infinity;
+  let bodyMaxY = -Infinity;
+  let bodyMaxZ = -Infinity;
+  for (let i = 0; i < mhAssets.parts.body.length; i++) {
+    const vi = mhAssets.parts.body[i] * 3;
+    const x = basePos[vi];
+    const y = basePos[vi + 1];
+    const z = basePos[vi + 2];
+    if (x < bodyMinX) bodyMinX = x;
+    if (x > bodyMaxX) bodyMaxX = x;
+    if (y < bodyMinY) bodyMinY = y;
+    if (y > bodyMaxY) bodyMaxY = y;
+    if (z < bodyMinZ) bodyMinZ = z;
+    if (z > bodyMaxZ) bodyMaxZ = z;
+  }
+  const baseNormals = computeBaseBodyNormals(basePos, mhAssets.parts.body, maxBaseV);
+  const deleteVertSet = new Set<number>(parsed.deleteVerts || []);
+
   // 2. Evaluate morphed cloth vertex positions + interpolated 53-bone skin weights
   const clothCount = parsed.bindingCount;
   const clothPos = new Float32Array(clothCount * 3);
@@ -148,12 +278,33 @@ export function buildFittedMhCloSkinnedMesh(
   const baseSkinW = mhAssets.skinWeights;
 
   const weightAccum = new Map<number, number>();
+  let outOfRangeBindings = 0;
+  let checkedPenetrationVerts = 0;
+  let penetratingVerts = 0;
+  const checkPenetration =
+    equipped.slot !== 'hair' &&
+    equipped.slot !== 'accessory' &&
+    equipped.slot !== 'hat' &&
+    !parsed.hasAlpha;
 
   for (let i = 0; i < clothCount; i++) {
     const o = i * 9;
-    const v0 = safeBaseIdx(bArr[o + 0], maxBaseV);
-    const v1 = safeBaseIdx(bArr[o + 1], maxBaseV);
-    const v2 = safeBaseIdx(bArr[o + 2], maxBaseV);
+    const rawV0 = bArr[o + 0];
+    const rawV1 = bArr[o + 1];
+    const rawV2 = bArr[o + 2];
+    if (
+      rawV0 < 0 ||
+      rawV1 < 0 ||
+      rawV2 < 0 ||
+      rawV0 >= maxBaseV ||
+      rawV1 >= maxBaseV ||
+      rawV2 >= maxBaseV
+    ) {
+      outOfRangeBindings++;
+    }
+    const v0 = safeBaseIdx(rawV0, maxBaseV);
+    const v1 = safeBaseIdx(rawV1, maxBaseV);
+    const v2 = safeBaseIdx(rawV2, maxBaseV);
     const w0 = bArr[o + 3];
     const w1 = bArr[o + 4];
     const w2 = bArr[o + 5];
@@ -165,9 +316,33 @@ export function buildFittedMhCloSkinnedMesh(
     const p1 = v1 * 3;
     const p2 = v2 * 3;
 
-    clothPos[i * 3 + 0] = basePos[p0] * w0 + basePos[p1] * w1 + basePos[p2] * w2 + dx;
-    clothPos[i * 3 + 1] = basePos[p0 + 1] * w0 + basePos[p1 + 1] * w1 + basePos[p2 + 1] * w2 + dy;
-    clothPos[i * 3 + 2] = basePos[p0 + 2] * w0 + basePos[p1 + 2] * w1 + basePos[p2 + 2] * w2 + dz;
+    const anchorX = basePos[p0] * w0 + basePos[p1] * w1 + basePos[p2] * w2;
+    const anchorY = basePos[p0 + 1] * w0 + basePos[p1 + 1] * w1 + basePos[p2 + 1] * w2;
+    const anchorZ = basePos[p0 + 2] * w0 + basePos[p1 + 2] * w1 + basePos[p2 + 2] * w2;
+
+    clothPos[i * 3 + 0] = anchorX + dx;
+    clothPos[i * 3 + 1] = anchorY + dy;
+    clothPos[i * 3 + 2] = anchorZ + dz;
+
+    // Measure inward body penetration against non-masked body surface
+    if (
+      checkPenetration &&
+      !deleteVertSet.has(v0) &&
+      !deleteVertSet.has(v1) &&
+      !deleteVertSet.has(v2)
+    ) {
+      const nx = baseNormals[p0] * w0 + baseNormals[p1] * w1 + baseNormals[p2] * w2;
+      const ny = baseNormals[p0 + 1] * w0 + baseNormals[p1 + 1] * w1 + baseNormals[p2 + 1] * w2;
+      const nz = baseNormals[p0 + 2] * w0 + baseNormals[p1 + 2] * w1 + baseNormals[p2 + 2] * w2;
+      const nLen = Math.hypot(nx, ny, nz);
+      if (nLen > 0.25) {
+        checkedPenetrationVerts++;
+        const signedDist = (dx * nx + dy * ny + dz * nz) / nLen;
+        if (signedDist < -0.012) {
+          penetratingVerts++;
+        }
+      }
+    }
 
     // Interpolate top-4 bone weights from (v0, v1, v2)
     weightAccum.clear();
@@ -254,6 +429,177 @@ export function buildFittedMhCloSkinnedMesh(
     posAttr.needsUpdate = true;
   }
 
+  // 5. Evaluate live post-fit geometry diagnostics on the final fitted mesh!
+  const fittedPosArr = (geo.attributes.position as THREE.BufferAttribute).array as Float32Array;
+  let fMinX = Infinity;
+  let fMinY = Infinity;
+  let fMinZ = Infinity;
+  let fMaxX = -Infinity;
+  let fMaxY = -Infinity;
+  let fMaxZ = -Infinity;
+  let nonFiniteVerts = 0;
+
+  for (let i = 0; i < renderCount; i++) {
+    const x = fittedPosArr[i * 3];
+    const y = fittedPosArr[i * 3 + 1];
+    const z = fittedPosArr[i * 3 + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      nonFiniteVerts++;
+      continue;
+    }
+    if (x < fMinX) fMinX = x;
+    if (x > fMaxX) fMaxX = x;
+    if (y < fMinY) fMinY = y;
+    if (y > fMaxY) fMaxY = y;
+    if (z < fMinZ) fMinZ = z;
+    if (z > fMaxZ) fMaxZ = z;
+  }
+  if (!Number.isFinite(fMinX)) {
+    fMinX = fMinY = fMinZ = fMaxX = fMaxY = fMaxZ = 0;
+  }
+
+  // Measure fitted triangle edges and collapsed/degenerate triangles
+  const fittedEdges: number[] = [];
+  const totalTris = Math.floor(parsed.indices.length / 3);
+  let degenerateTris = 0;
+  for (let t = 0; t + 2 < parsed.indices.length; t += 3) {
+    const ia = parsed.indices[t] * 3;
+    const ib = parsed.indices[t + 1] * 3;
+    const ic = parsed.indices[t + 2] * 3;
+    const ax = fittedPosArr[ia];
+    const ay = fittedPosArr[ia + 1];
+    const az = fittedPosArr[ia + 2];
+    const bx = fittedPosArr[ib];
+    const by = fittedPosArr[ib + 1];
+    const bz = fittedPosArr[ib + 2];
+    const cx = fittedPosArr[ic];
+    const cy = fittedPosArr[ic + 1];
+    const cz = fittedPosArr[ic + 2];
+
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abz = bz - az;
+    const bcx = cx - bx;
+    const bcy = cy - by;
+    const bcz = cz - bz;
+    const cax = ax - cx;
+    const cay = ay - cy;
+    const caz = az - cz;
+
+    const lab = Math.hypot(abx, aby, abz);
+    const lbc = Math.hypot(bcx, bcy, bcz);
+    const lca = Math.hypot(cax, cay, caz);
+    if (Number.isFinite(lab)) fittedEdges.push(lab);
+    if (Number.isFinite(lbc)) fittedEdges.push(lbc);
+    if (Number.isFinite(lca)) fittedEdges.push(lca);
+
+    const acx = cx - ax;
+    const acy = cy - ay;
+    const acz = cz - az;
+    const crx = aby * acz - abz * acy;
+    const cry = abz * acx - abx * acz;
+    const crz = abx * acy - aby * acx;
+    const area = 0.5 * Math.hypot(crx, cry, crz);
+    if (!Number.isFinite(area) || area < 1e-8) {
+      degenerateTris++;
+    }
+  }
+
+  fittedEdges.sort((a, b) => a - b);
+  const fittedMedianEdgeM =
+    fittedEdges.length > 0 ? fittedEdges[Math.floor(fittedEdges.length / 2)] : 0;
+  const fittedMaxEdgeM = fittedEdges.length > 0 ? fittedEdges[fittedEdges.length - 1] : 0;
+  let fittedOver2x = 0;
+  const threshold2x = fittedMedianEdgeM * 2;
+  if (threshold2x > 0) {
+    for (let i = 0; i < fittedEdges.length; i++) {
+      if (fittedEdges[i] > threshold2x) fittedOver2x++;
+    }
+  }
+  const fittedLongEdgePct =
+    fittedEdges.length > 0 ? (fittedOver2x / fittedEdges.length) * 100 : 0;
+  const fittedMaxToMedian =
+    fittedMedianEdgeM > 1e-6 ? fittedMaxEdgeM / fittedMedianEdgeM : 0;
+  const degenerateTriPct = totalTris > 0 ? (degenerateTris / totalTris) * 100 : 0;
+  const penetrationPct =
+    checkedPenetrationVerts > 0 ? (penetratingVerts / checkedPenetrationVerts) * 100 : 0;
+
+  // Check if fitted piece shoots far outside the morphed character's bounding envelope
+  const envelopeMargin =
+    equipped.slot === 'outerwear' ||
+    equipped.slot === 'full_outfit' ||
+    equipped.slot === 'hair' ||
+    equipped.slot === 'hat' ||
+    equipped.slot === 'accessory'
+      ? 0.24
+      : 0.16;
+
+  const overX = Math.max(0, bodyMinX - envelopeMargin - fMinX, fMaxX - (bodyMaxX + envelopeMargin));
+  const overY = Math.max(0, bodyMinY - envelopeMargin - fMinY, fMaxY - (bodyMaxY + envelopeMargin));
+  const overZ = Math.max(0, bodyMinZ - envelopeMargin - fMinZ, fMaxZ - (bodyMaxZ + envelopeMargin));
+  const outOfBoundsMeters = Math.max(overX, overY, overZ);
+
+  const reasons: string[] = [];
+  if (nonFiniteVerts > 0) {
+    reasons.push(`${nonFiniteVerts} vértices inválidos (NaN/Inf) após projeção`);
+  }
+  if (outOfRangeBindings > 0) {
+    reasons.push(`${outOfRangeBindings} bindings .mhclo apontam fora da malha base`);
+  }
+  if (outOfBoundsMeters > 0.22) {
+    reasons.push(`Deslocamento anômalo fora do corpo (+${Math.round(outOfBoundsMeters * 100)} cm)`);
+  }
+  if (fittedMaxEdgeM > 0.22 || fittedMaxToMedian > 9.0) {
+    reasons.push(
+      `Malha esticada no encaixe (aresta máx ${(fittedMaxEdgeM * 100).toFixed(1)} cm · ${fittedMaxToMedian.toFixed(1)}× mediana)`
+    );
+  }
+  if (fittedLongEdgePct > 14.0) {
+    reasons.push(
+      `${fittedLongEdgePct.toFixed(1)}% das arestas > 2× mediana após fit (malha irregular)`
+    );
+  }
+  if (degenerateTriPct > 5.0) {
+    reasons.push(`${degenerateTriPct.toFixed(1)}% dos triângulos colapsados/degenerados`);
+  }
+  if (penetrationPct > 18.0) {
+    reasons.push(`Peça atravessando o corpo em ${penetrationPct.toFixed(1)}% dos vértices`);
+  }
+
+  const isSevere =
+    nonFiniteVerts > 0 ||
+    outOfRangeBindings > 0 ||
+    outOfBoundsMeters > 0.35 ||
+    fittedMaxEdgeM > 0.30 ||
+    fittedMaxToMedian > 12.0 ||
+    penetrationPct > 30.0 ||
+    degenerateTriPct > 12.0;
+
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  const report: FittedAssetReport = {
+    nid: equipped.nid,
+    title: equipped.title,
+    slot: equipped.slot,
+    status: reasons.length > 0 ? 'distorcao_visivel' : 'encaixe_ok',
+    severity: reasons.length === 0 ? 'ok' : isSevere ? 'severe' : 'warning',
+    reasons,
+    fittedBbox: {
+      min: [r3(fMinX), r3(fMinY), r3(fMinZ)],
+      max: [r3(fMaxX), r3(fMaxY), r3(fMaxZ)],
+      size: [r3(fMaxX - fMinX), r3(fMaxY - fMinY), r3(fMaxZ - fMinZ)],
+    },
+    fittedMedianEdgeM: r4(fittedMedianEdgeM),
+    fittedMaxEdgeM: r4(fittedMaxEdgeM),
+    fittedLongEdgePct: Math.round(fittedLongEdgePct * 100) / 100,
+    fittedMaxToMedian: Math.round(fittedMaxToMedian * 100) / 100,
+    penetrationPct: Math.round(penetrationPct * 100) / 100,
+    degenerateTriPct: Math.round(degenerateTriPct * 100) / 100,
+    outOfBoundsMeters: r3(outOfBoundsMeters),
+    outOfRangeBindings,
+    sourceSuspicious: Boolean(parsed.sourceMeshStats?.isSuspiciousSourceMesh),
+  };
+
   const needsTex = Boolean(parsed.hasDiffuseTexture && parsed.textureProxyUrl);
   const tex = needsTex && parsed.textureProxyUrl ? getOrLoadMhTexture(parsed.textureProxyUrl) : null;
 
@@ -269,6 +615,7 @@ export function buildFittedMhCloSkinnedMesh(
   mesh.name = `mhclo_${equipped.slot}_${equipped.nid}`;
   mesh.userData.mhNid = equipped.nid;
   mesh.userData.mhUseOriginalTexture = equipped.useOriginalTexture;
+  mesh.userData.fitReport = report;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.bind(skeleton);
@@ -285,5 +632,23 @@ export function buildFittedMhCloSkinnedMesh(
     mesh.userData.outlineMesh = out;
   }
 
-  return mesh;
+  // Visual distortion highlight overlay in the 3D viewport when distortion is detected (toggleable, non-blocking)
+  if (report.status === 'distorcao_visivel') {
+    const alertMat = new THREE.MeshBasicMaterial({
+      color: report.severity === 'severe' ? '#FB7185' : '#F59E0B',
+      wireframe: true,
+      transparent: true,
+      opacity: 0.72,
+      depthTest: true,
+    });
+    const alertMesh = new THREE.SkinnedMesh(geo, alertMat);
+    alertMesh.name = `mhclo_distortion_alert_${equipped.nid}`;
+    alertMesh.userData.isDistortionAlert = true;
+    alertMesh.userData.mhNid = equipped.nid;
+    alertMesh.renderOrder = 15;
+    alertMesh.bind(skeleton);
+    mesh.userData.distortionAlertMesh = alertMesh;
+  }
+
+  return { mesh, report };
 }

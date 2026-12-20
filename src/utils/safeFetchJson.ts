@@ -24,7 +24,9 @@ function isAuthRedirectHtml(res: Response, html: string): boolean {
   return /accounts\.google\.com|ServiceLogin|Sign in\s*[-–|]\s*Google/i.test(html);
 }
 
-async function waitForServerHealth(timeoutMs = 7000): Promise<boolean> {
+let lastHealthyAt = 0;
+
+export async function waitForServerHealth(timeoutMs = 10_000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -37,12 +39,15 @@ async function waitForServerHealth(timeoutMs = 7000): Promise<boolean> {
       const ct = r.headers.get('content-type') || '';
       if (r.ok && ct.includes('application/json')) {
         const data = await r.json().catch(() => null);
-        if (data && data.ok) return true;
+        if (data && data.ok) {
+          lastHealthyAt = Date.now();
+          return true;
+        }
       }
     } catch {
       // still waking up
     }
-    await sleep(750);
+    await sleep(800);
   }
   return false;
 }
@@ -51,8 +56,15 @@ export async function safeFetchJson<T = any>(
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<T> {
-  const maxAttempts = 3;
-  const retryDelaysMs = [900, 1800, 2800];
+  const maxAttempts = 4;
+  const retryDelaysMs = [1000, 2200, 3500, 4500];
+
+  // Before sending a multipart FormData upload after idle time (e.g. picking a photo on mobile),
+  // wake/confirm the server via lightweight /api/health so the proxy never drops the upload with 502/503.
+  const isMultipartUpload = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  if (isMultipartUpload && Date.now() - lastHealthyAt > 25_000) {
+    await waitForServerHealth(8_000);
+  }
 
   const headers = new Headers(init?.headers || undefined);
   if (!headers.has('Accept')) {
@@ -74,7 +86,7 @@ export async function safeFetchJson<T = any>(
       res = await fetch(input, requestInit);
     } catch (netErr) {
       if (attempt < maxAttempts - 1) {
-        await waitForServerHealth(retryDelaysMs[attempt] + 1500);
+        await waitForServerHealth(retryDelaysMs[attempt] + 3000);
         continue;
       }
       throw new Error(
@@ -123,7 +135,7 @@ export async function safeFetchJson<T = any>(
       const title = looksLikeHtml ? extractHtmlTitle(trimmed) : '';
       lastHtmlDiag = `HTTP ${res.status}${title ? ` · ${title}` : ''}`;
       await sleep(retryDelaysMs[attempt]);
-      await waitForServerHealth(3500);
+      await waitForServerHealth(6500);
       continue;
     }
 
@@ -164,6 +176,7 @@ export async function safeFetchJson<T = any>(
       );
     }
 
+    lastHealthyAt = Date.now();
     return parsed as T;
   }
 
@@ -175,14 +188,18 @@ export async function safeFetchJson<T = any>(
 export async function compressImageFile(
   file: File,
   maxDimension = 1400,
-  quality = 0.84
+  quality = 0.84,
+  skipBelowBytes = 900 * 1024
 ): Promise<File> {
-  if (!file.type.startsWith('image/')) {
+  const looksLikeImage =
+    file.type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name || '');
+  if (!looksLikeImage) {
     return file;
   }
 
-  // Skip small JPEGs that are already well below upload and vision size limits
-  if (file.size <= 900 * 1024 && file.type === 'image/jpeg') {
+  // Only skip decoding if file is genuinely tiny AND standard JPEG
+  if (file.size <= Math.min(skipBelowBytes, 240 * 1024) && file.type === 'image/jpeg') {
     return file;
   }
 
@@ -194,9 +211,10 @@ export async function compressImageFile(
       try {
         const { naturalWidth: width, naturalHeight: height } = img;
         const needsResize = width > maxDimension || height > maxDimension;
-        const needsSizeReduction = file.size > 900 * 1024;
+        const needsSizeReduction = file.size > skipBelowBytes;
+        const needsMimeNormalize = !['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
 
-        if (!needsResize && !needsSizeReduction) {
+        if (!needsResize && !needsSizeReduction && !needsMimeNormalize) {
           URL.revokeObjectURL(objectUrl);
           resolve(file);
           return;
@@ -226,7 +244,7 @@ export async function compressImageFile(
         canvas.toBlob(
           (blob) => {
             URL.revokeObjectURL(objectUrl);
-            if (!blob || blob.size >= file.size) {
+            if (!blob || (!needsResize && !needsMimeNormalize && blob.size >= file.size)) {
               resolve(file);
               return;
             }
