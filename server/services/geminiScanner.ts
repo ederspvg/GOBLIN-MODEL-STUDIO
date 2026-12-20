@@ -32,7 +32,7 @@ function getVisionModel(): string {
   if (envModel && VALID_VISION_MODELS.has(envModel)) {
     return envModel;
   }
-  return 'gemini-4-hydrogen';
+  return 'gemini-3.5-flash-lite';
 }
 
 async function runVisionJsonInteraction(
@@ -43,40 +43,53 @@ async function runVisionJsonInteraction(
   schema: Record<string, unknown>
 ): Promise<string> {
   const primaryModel = getVisionModel();
-  const candidates = Array.from(new Set([primaryModel, 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']));
+  const candidates = Array.from(
+    new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'])
+  );
   let lastErr: unknown = null;
 
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const interaction = await ai.interactions.create({
+    const thinkingLevel = model === 'gemini-3.5-flash-lite' ? 'minimal' : 'low';
+    const timeoutMs = model === 'gemini-3.5-flash-lite' ? 25_000 : 20_000;
+    try {
+      const interaction = await ai.interactions.create(
+        {
           model,
           input: [
             { type: 'image', mime_type: mimeType, data: base64Data },
             { type: 'text', text: prompt },
           ],
+          generation_config: {
+            thinking_level: thinkingLevel,
+          },
           response_format: {
             type: 'text',
             mime_type: 'application/json',
             schema,
           },
           store: false,
-        });
-        return interaction.output_text?.trim() || '';
-      } catch (err: unknown) {
-        lastErr = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isNotFound = msg.includes('404') || msg.includes('not found');
-        const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE') || msg.includes('high demand');
-        if (isNotFound) break; // immediately try next candidate model
-        if (isTransient && attempt === 0) {
-          await new Promise((r) => setTimeout(r, 900));
-          continue;
-        }
-        if (isTransient) break; // try next candidate model
-        throw err;
+        },
+        { timeout: timeoutMs }
+      );
+      return interaction.output_text?.trim() || '';
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isFallbackable =
+        msg.includes('404') ||
+        msg.includes('not found') ||
+        msg.includes('503') ||
+        msg.includes('429') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand') ||
+        msg.includes('timed out') ||
+        msg.includes('timeout') ||
+        msg.includes('DEADLINE_EXCEEDED');
+      if (isFallbackable && i < candidates.length - 1) {
+        continue;
       }
+      throw err;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));

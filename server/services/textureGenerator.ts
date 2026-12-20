@@ -62,48 +62,52 @@ async function deriveAiTextureRecipe(
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
     const envModel = process.env.GEMINI_VISION_MODEL?.trim();
-    const model =
-      envModel && /^gemini-\d+(\.\d+)?-[a-z0-9-]+$/i.test(envModel)
-        ? envModel
-        : 'gemini-4-hydrogen';
-    const interaction = await ai.interactions.create({
-      model,
-      input: `Crie uma receita de síntese de atlas UV para o personagem "${state.project.name}" no estilo "${preset.name}" (${preset.style_tag}).
+    const validModels = new Set(['gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
+    const model = envModel && validModels.has(envModel) ? envModel : 'gemini-3.5-flash-lite';
+    const interaction = await ai.interactions.create(
+      {
+        model,
+        input: `Crie uma receita de síntese de atlas UV para o personagem "${state.project.name}" no estilo "${preset.name}" (${preset.style_tag}).
 Descrição anatômica: ${prop?.ai_description || 'Humanoide estilizado'}
 Roupas: ${garments.map((g: { name: string; primary_hex: string }) => `${g.name}(${g.primary_hex})`).join(', ') || 'Roupas base'}
 Notas extras do usuário: ${customPrompt || 'Nenhuma'}
 Retorne um JSON com cores hex harmônicas e parâmetros numéricos de textura.`,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: {
-          type: 'object',
-          properties: {
-            primaryColor: { type: 'string' },
-            secondaryColor: { type: 'string' },
-            shadowColor: { type: 'string' },
-            accentColor: { type: 'string' },
-            inkLineColor: { type: 'string' },
-            hatchDensity: { type: 'number' },
-            brushRoughness: { type: 'number' },
-            weaveScale: { type: 'number' },
-            promptSummary: { type: 'string' },
-          },
-          required: [
-            'primaryColor',
-            'secondaryColor',
-            'shadowColor',
-            'accentColor',
-            'inkLineColor',
-            'hatchDensity',
-            'brushRoughness',
-            'weaveScale',
-            'promptSummary',
-          ],
+        generation_config: {
+          thinking_level: model === 'gemini-3.5-flash-lite' ? 'minimal' : 'low',
         },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              primaryColor: { type: 'string' },
+              secondaryColor: { type: 'string' },
+              shadowColor: { type: 'string' },
+              accentColor: { type: 'string' },
+              inkLineColor: { type: 'string' },
+              hatchDensity: { type: 'number' },
+              brushRoughness: { type: 'number' },
+              weaveScale: { type: 'number' },
+              promptSummary: { type: 'string' },
+            },
+            required: [
+              'primaryColor',
+              'secondaryColor',
+              'shadowColor',
+              'accentColor',
+              'inkLineColor',
+              'hatchDensity',
+              'brushRoughness',
+              'weaveScale',
+              'promptSummary',
+            ],
+          },
+        },
+        store: false,
       },
-      store: false,
-    });
+      { timeout: 15_000 }
+    );
     const txt = interaction.output_text?.trim();
     if (txt) {
       return JSON.parse(txt) as TextureRecipe;

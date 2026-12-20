@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Palette, Sparkles, Layers } from 'lucide-react';
 import type { ProjectFullState, TexturePresetRecord } from '../types/character';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 interface TextureStudioProps {
   projectState: ProjectFullState;
@@ -29,19 +30,20 @@ export function TextureStudio({
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`/api/projects/${projectState.project.id}/textures/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          preset_id: selectedPreset,
-          target_type: 'character_base',
-          target_ref_id: projectState.project.id,
-          custom_prompt: customPrompt,
-          use_ai_guidance: useAiGuidance,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Erro ao sintetizar texturas.');
+      const data = await safeFetchJson<ProjectFullState>(
+        `/api/projects/${projectState.project.id}/textures/generate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            preset_id: selectedPreset,
+            target_type: 'character_base',
+            target_ref_id: projectState.project.id,
+            custom_prompt: customPrompt,
+            use_ai_guidance: useAiGuidance,
+          }),
+        }
+      );
       onProjectUpdated(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -127,7 +129,7 @@ export function TextureStudio({
                   onChange={(e) => setUseAiGuidance(e.target.checked)}
                   className="accent-amber-500"
                 />
-                <span>Usar orientação cromática do Gemini (`gemini-4-hydrogen`)</span>
+                <span>Usar orientação cromática da IA</span>
               </label>
             </div>
           )}

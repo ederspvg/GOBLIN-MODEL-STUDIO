@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Database, Ruler, Table2 } from 'lucide-react';
 import type { DetectedViewBox, ProjectFullState, SchemasJsonFile } from '../types/character';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 interface ScanInspectorProps {
   projectState: ProjectFullState | null;
@@ -19,9 +20,8 @@ export function ScanInspector({
   const [loadingTable, setLoadingTable] = useState(false);
 
   useEffect(() => {
-    fetch('/api/schema')
-      .then((r) => r.json())
-      .then((data: SchemasJsonFile) => {
+    safeFetchJson<SchemasJsonFile>('/api/schema')
+      .then((data) => {
         setSchema(data);
         if (data.tables.length > 0 && !selectedTable) {
           setSelectedTable(data.tables[0].name);
@@ -33,8 +33,9 @@ export function ScanInspector({
   useEffect(() => {
     if (!selectedTable) return;
     setLoadingTable(true);
-    fetch(`/api/db/tables/${encodeURIComponent(selectedTable)}?limit=30`)
-      .then((r) => r.json())
+    safeFetchJson<{ rows?: Record<string, unknown>[] }>(
+      `/api/db/tables/${encodeURIComponent(selectedTable)}?limit=30`
+    )
       .then((d) => setTableRows(Array.isArray(d.rows) ? d.rows : []))
       .catch(() => setTableRows([]))
       .finally(() => setLoadingTable(false));

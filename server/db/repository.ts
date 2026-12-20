@@ -3,8 +3,10 @@ import type {
   AccessoryRecord,
   ExportBundleRecord,
   GeneratedTextureRecord,
+  MorphologyPresetRecord,
   OutfitKitRecord,
   ProjectFullState,
+  ProjectMorphologyRecord,
   ProjectRecord,
   RigAnimationRecord,
   ScanProportionsRecord,
@@ -69,6 +71,14 @@ export const Repository = {
 
   updateProjectStyle(projectId: string, artStyle: string): void {
     execute('UPDATE projects SET art_style = ? WHERE id = ?', [artStyle, projectId]);
+  },
+
+  updateProjectName(projectId: string, name: string): void {
+    execute('UPDATE projects SET name = ? WHERE id = ?', [name, projectId]);
+  },
+
+  deleteProject(projectId: string): void {
+    execute('DELETE FROM projects WHERE id = ?', [projectId]);
   },
 
   upsertSourceSheet(sheet: SourceSheetRecord): void {
@@ -227,6 +237,64 @@ export const Repository = {
     return queryOne<TexturePresetRecord>('SELECT * FROM texture_presets WHERE id = ?', [id]);
   },
 
+  listMorphologyPresets(): MorphologyPresetRecord[] {
+    return queryAll<MorphologyPresetRecord>(
+      'SELECT * FROM morphology_presets ORDER BY is_builtin DESC, created_at DESC'
+    );
+  },
+
+  getMorphologyPreset(id: string): MorphologyPresetRecord | null {
+    return queryOne<MorphologyPresetRecord>('SELECT * FROM morphology_presets WHERE id = ?', [id]);
+  },
+
+  upsertMorphologyPreset(preset: MorphologyPresetRecord): MorphologyPresetRecord {
+    execute(
+      `INSERT OR REPLACE INTO morphology_presets
+       (id, name, style_family, description, params_json, sculpt_deltas_json, source_prompt, is_builtin, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        preset.id,
+        preset.name,
+        preset.style_family,
+        preset.description,
+        preset.params_json,
+        preset.sculpt_deltas_json,
+        preset.source_prompt,
+        preset.is_builtin,
+        preset.created_at,
+      ]
+    );
+    return preset;
+  },
+
+  deleteMorphologyPreset(id: string): void {
+    execute('DELETE FROM morphology_presets WHERE id = ? AND is_builtin = 0', [id]);
+  },
+
+  getProjectMorphology(projectId: string): ProjectMorphologyRecord | null {
+    return queryOne<ProjectMorphologyRecord>(
+      'SELECT * FROM project_morphology WHERE project_id = ? LIMIT 1',
+      [projectId]
+    );
+  },
+
+  upsertProjectMorphology(record: ProjectMorphologyRecord): ProjectMorphologyRecord {
+    execute(
+      `INSERT OR REPLACE INTO project_morphology
+       (project_id, style_family, params_json, expressions_json, sculpt_deltas_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        record.project_id,
+        record.style_family,
+        record.params_json,
+        record.expressions_json,
+        record.sculpt_deltas_json,
+        record.updated_at,
+      ]
+    );
+    return record;
+  },
+
   getProjectFullState(projectId: string): ProjectFullState | null {
     const project = this.getProject(projectId);
     if (!project) return null;
@@ -239,6 +307,7 @@ export const Repository = {
       'SELECT * FROM scan_proportions WHERE project_id = ? LIMIT 1',
       [projectId]
     );
+    const morphology = this.getProjectMorphology(projectId);
     const textures = queryAll<GeneratedTextureRecord>(
       'SELECT * FROM generated_textures WHERE project_id = ?',
       [projectId]
@@ -264,6 +333,7 @@ export const Repository = {
       project,
       sheets,
       proportions,
+      morphology,
       textures,
       outfitKits,
       accessories,

@@ -137,6 +137,31 @@
         { "name": "manifest_json", "type": "TEXT", "notNull": true },
         { "name": "created_at", "type": "TEXT", "notNull": true }
       ]
+    },
+    {
+      "name": "morphology_presets",
+      "columns": [
+        { "name": "id", "type": "TEXT", "primaryKey": true },
+        { "name": "name", "type": "TEXT", "notNull": true },
+        { "name": "style_family", "type": "TEXT", "notNull": true },
+        { "name": "description", "type": "TEXT", "notNull": true },
+        { "name": "params_json", "type": "TEXT", "notNull": true },
+        { "name": "sculpt_deltas_json", "type": "TEXT", "default": "'{}'" },
+        { "name": "source_prompt", "type": "TEXT", "default": "''" },
+        { "name": "is_builtin", "type": "INTEGER", "default": "0" },
+        { "name": "created_at", "type": "TEXT", "notNull": true }
+      ]
+    },
+    {
+      "name": "project_morphology",
+      "columns": [
+        { "name": "project_id", "type": "TEXT", "primaryKey": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "style_family", "type": "TEXT", "notNull": true },
+        { "name": "params_json", "type": "TEXT", "notNull": true },
+        { "name": "expressions_json", "type": "TEXT", "notNull": true },
+        { "name": "sculpt_deltas_json", "type": "TEXT", "notNull": true },
+        { "name": "updated_at", "type": "TEXT", "notNull": true }
+      ]
     }
   ]
 }

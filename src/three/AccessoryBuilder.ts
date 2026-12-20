@@ -8,13 +8,19 @@ import type {
 import type { BuiltCharacterRig } from './ParametricHuman';
 import { createOutlineMaterial, createStylizedMaterial } from './ShadersGLSL';
 
+export interface ColorOverridePair {
+  primary?: string;
+  secondary?: string;
+}
+
 export function attachAccessoriesToRig(
   rig: BuiltCharacterRig,
   accessories: AccessoryRecord[],
   enabledIds: Set<string>,
   preset: ShaderPresetRecord,
   uniforms: ShaderUniformsConfig,
-  albedoTex: THREE.Texture | null
+  albedoTex: THREE.Texture | null,
+  colorOverrides?: Record<string, ColorOverridePair>
 ): void {
   const outlineMat = createOutlineMaterial(uniforms);
 
@@ -30,8 +36,9 @@ export function attachAccessoriesToRig(
     const w = bounds.front?.width || 0.2;
     const h = bounds.front?.height || 0.2;
     const d = bounds.side?.depth || 0.2;
-    const primaryHex = cfg.primary_hex || '#D4A359';
-    const secondaryHex = cfg.secondary_hex || '#475569';
+    const override = colorOverrides?.[acc.id];
+    const primaryHex = override?.primary || cfg.primary_hex || '#D4A359';
+    const secondaryHex = override?.secondary || cfg.secondary_hex || '#475569';
     const archetype = String(cfg.shape_archetype || acc.category);
 
     const accGroup = new THREE.Group();
@@ -45,6 +52,7 @@ export function attachAccessoriesToRig(
     const addPart = (
       geo: THREE.BufferGeometry,
       hex: string,
+      role: 'primary' | 'secondary' | 'fixed',
       pos: [number, number, number] = [0, 0, 0],
       rot: [number, number, number] = [0, 0, 0]
     ) => {
@@ -54,7 +62,7 @@ export function attachAccessoriesToRig(
       mesh.rotation.set(...rot);
       mesh.castShadow = true;
       accGroup.add(mesh);
-      rig.styledMeshes.push({ mesh, baseHex: hex, slotTag: `acc_${acc.id}` });
+      rig.styledMeshes.push({ mesh, baseHex: hex, slotTag: `acc_${acc.id}_${role}` });
 
       const out = new THREE.Mesh(geo, outlineMat);
       out.visible = uniforms.outlineThickness > 0.0005;
@@ -64,29 +72,29 @@ export function attachAccessoriesToRig(
 
     if (archetype.includes('hat') || archetype.includes('fedora') || acc.category === 'headgear') {
       // 3-view Fedora: brim + crown + ribbon band
-      addPart(new THREE.CylinderGeometry(w * 0.52, w * 0.54, 0.015, 20), primaryHex, [0, 0, 0]);
-      addPart(new THREE.CylinderGeometry(w * 0.28, w * 0.32, h * 0.85, 16), primaryHex, [0, h * 0.42, 0]);
-      addPart(new THREE.CylinderGeometry(w * 0.325, w * 0.328, 0.028, 16), secondaryHex, [0, 0.03, 0]);
+      addPart(new THREE.CylinderGeometry(w * 0.52, w * 0.54, 0.015, 20), primaryHex, 'primary', [0, 0, 0]);
+      addPart(new THREE.CylinderGeometry(w * 0.28, w * 0.32, h * 0.85, 16), primaryHex, 'primary', [0, h * 0.42, 0]);
+      addPart(new THREE.CylinderGeometry(w * 0.325, w * 0.328, 0.028, 16), secondaryHex, 'secondary', [0, 0.03, 0]);
     } else if (archetype.includes('goggle') || acc.category === 'eyewear') {
       // 3-view Goggles: strap + 2 brass frames + 2 lenses
-      addPart(new THREE.TorusGeometry(w * 0.48, 0.012, 8, 20), '#3F2E21', [0, 0, -d * 0.45], [Math.PI * 0.5, 0, 0]);
+      addPart(new THREE.TorusGeometry(w * 0.48, 0.012, 8, 20), '#3F2E21', 'fixed', [0, 0, -d * 0.45], [Math.PI * 0.5, 0, 0]);
       for (const sx of [-0.045, 0.045]) {
-        addPart(new THREE.CylinderGeometry(0.034, 0.034, 0.028, 14), primaryHex, [sx, 0, 0.01], [Math.PI * 0.5, 0, 0]);
-        addPart(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 12), secondaryHex, [sx, 0, 0.012], [Math.PI * 0.5, 0, 0]);
+        addPart(new THREE.CylinderGeometry(0.034, 0.034, 0.028, 14), primaryHex, 'primary', [sx, 0, 0.01], [Math.PI * 0.5, 0, 0]);
+        addPart(new THREE.CylinderGeometry(0.026, 0.026, 0.032, 12), secondaryHex, 'secondary', [sx, 0, 0.012], [Math.PI * 0.5, 0, 0]);
       }
     } else if (archetype.includes('dagger') || acc.category === 'weapon') {
       // 3-view Dagger: blade + crossguard + grip + pommel
-      addPart(new THREE.ConeGeometry(w * 0.32, h * 0.68, 4), primaryHex, [0, h * 0.34, 0]);
-      addPart(new THREE.BoxGeometry(w * 1.15, 0.02, 0.03), secondaryHex, [0, 0, 0]);
-      addPart(new THREE.CylinderGeometry(0.018, 0.02, h * 0.28, 10), '#3B2F2F', [0, -h * 0.14, 0]);
-      addPart(new THREE.SphereGeometry(0.026, 10, 8), secondaryHex, [0, -h * 0.29, 0]);
+      addPart(new THREE.ConeGeometry(w * 0.32, h * 0.68, 4), primaryHex, 'primary', [0, h * 0.34, 0]);
+      addPart(new THREE.BoxGeometry(w * 1.15, 0.02, 0.03), secondaryHex, 'secondary', [0, 0, 0]);
+      addPart(new THREE.CylinderGeometry(0.018, 0.02, h * 0.28, 10), '#3B2F2F', 'fixed', [0, -h * 0.14, 0]);
+      addPart(new THREE.SphereGeometry(0.026, 10, 8), secondaryHex, 'secondary', [0, -h * 0.29, 0]);
     } else if (archetype.includes('satchel') || acc.category === 'bag') {
       // 3-view Satchel: main pouch + flap + brass buckle
-      addPart(new THREE.BoxGeometry(w, h, d), primaryHex, [0, 0, 0]);
-      addPart(new THREE.BoxGeometry(w * 1.04, h * 0.45, d * 1.06), primaryHex, [0, h * 0.28, 0]);
-      addPart(new THREE.BoxGeometry(w * 0.3, 0.035, 0.025), secondaryHex, [0, h * 0.05, d * 0.54]);
+      addPart(new THREE.BoxGeometry(w, h, d), primaryHex, 'primary', [0, 0, 0]);
+      addPart(new THREE.BoxGeometry(w * 1.04, h * 0.45, d * 1.06), primaryHex, 'primary', [0, h * 0.28, 0]);
+      addPart(new THREE.BoxGeometry(w * 0.3, 0.035, 0.025), secondaryHex, 'secondary', [0, h * 0.05, d * 0.54]);
     } else {
-      addPart(new THREE.BoxGeometry(w, h, d), primaryHex, [0, 0, 0]);
+      addPart(new THREE.BoxGeometry(w, h, d), primaryHex, 'primary', [0, 0, 0]);
     }
   }
 }

@@ -16,7 +16,33 @@ import { buildDefaultRigAnimations, createDemoGoblinProject } from './server/ser
 import { detectLocalBlender, runLocalBlenderPipeline } from './server/services/blenderBridge.ts';
 import { handleMcpHttpRequest } from './server/services/mcpHttpHandler.ts';
 import { createWorkspaceZipBundle } from './server/services/workspaceZipPackager.ts';
-import type { AccessoryRecord, OutfitKitRecord, ProjectRecord } from './src/types/character.ts';
+import { generateMorphologyFromPromptAndImage } from './server/services/morphologyService.ts';
+import {
+  fetchAndCacheMakeHumanThumb,
+  fetchAndParseMakeHumanAsset,
+  getCachedMakeHumanTexture,
+  matchMakeHumanAssetsFromImage,
+  searchMakeHumanCatalog,
+  type MakeHumanAssetSlot,
+} from './server/services/makehumanAssetsService.ts';
+import {
+  fetchAndCacheMakeHumanPoseBvh,
+  fetchAndCacheMakeHumanPoseThumb,
+  searchMakeHumanPoses,
+  type MakeHumanPoseCategory,
+} from './server/services/makehumanPosesService.ts';
+import {
+  clampMorphologyParams,
+  DEFAULT_FACIAL_EXPRESSIONS,
+  deriveMorphologyFromProportions,
+} from './src/utils/morphologyDefaults.ts';
+import type {
+  AccessoryRecord,
+  MorphologyPresetRecord,
+  OutfitKitRecord,
+  ProjectRecord,
+  StyleFamily,
+} from './src/types/character.ts';
 
 const ALLOWED_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
@@ -26,7 +52,11 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 12 },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIMES.has(file.mimetype)) {
-      cb(new Error(`Formato inválido (${file.mimetype}). Envie apenas PNG, JPEG ou WEBP.`));
+      const err = new Error(
+        `Formato inválido (${file.mimetype}). Envie apenas PNG, JPEG ou WEBP.`
+      ) as Error & { status?: number };
+      err.status = 400;
+      cb(err);
       return;
     }
     cb(null, true);
@@ -46,14 +76,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '64mb' }));
 
+  // Prevent browser/proxy caching of API responses (avoids stale HTML interstitials)
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
+  const cachedBlender = await detectLocalBlender();
+
   // Streamable HTTP MCP Endpoint (3 lean tools)
   app.post('/mcp', async (req, res) => {
     await handleMcpHttpRequest(req, res);
   });
 
-  app.get('/api/health', async (_req, res) => {
-    const blender = await detectLocalBlender();
-    res.json({ ok: true, blender });
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, blender: cachedBlender });
   });
 
   app.get('/api/schema', (_req, res) => {
@@ -76,6 +114,57 @@ async function startServer() {
 
   app.get('/api/texture-presets', (_req, res) => {
     res.json(Repository.listTexturePresets());
+  });
+
+  app.get('/api/morphology-presets', (_req, res) => {
+    res.json(Repository.listMorphologyPresets());
+  });
+
+  app.post('/api/morphology-presets', (req, res) => {
+    try {
+      const name = String(req.body?.name || '').trim().slice(0, 80);
+      if (!name) {
+        res.status(400).json({ error: 'Nome do esquema de deformação obrigatório.' });
+        return;
+      }
+      const styleFamily = String(req.body?.style_family || 'noir_graphic') as StyleFamily;
+      const description = String(req.body?.description || 'Esquema personalizado salvo no estúdio.').slice(0, 280);
+      const params = clampMorphologyParams(req.body?.params || {});
+      const sculptDeltas = req.body?.sculpt_deltas && typeof req.body.sculpt_deltas === 'object'
+        ? req.body.sculpt_deltas
+        : {};
+      const sourcePrompt = String(req.body?.source_prompt || '').slice(0, 400);
+
+      const preset: MorphologyPresetRecord = {
+        id: `mp_${Date.now()}`,
+        name,
+        style_family: styleFamily,
+        description,
+        params_json: JSON.stringify(params),
+        sculpt_deltas_json: JSON.stringify(sculptDeltas),
+        source_prompt: sourcePrompt,
+        is_builtin: 0,
+        created_at: new Date().toISOString(),
+      };
+      Repository.upsertMorphologyPreset(preset);
+      res.json(preset);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.delete('/api/morphology-presets/:id', (req, res) => {
+    const existing = Repository.getMorphologyPreset(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Esquema não encontrado.' });
+      return;
+    }
+    if (existing.is_builtin) {
+      res.status(400).json({ error: 'Esquemas nativos não podem ser excluídos.' });
+      return;
+    }
+    Repository.deleteMorphologyPreset(req.params.id);
+    res.json({ ok: true, deletedId: req.params.id });
   });
 
   app.get('/api/projects', (_req, res) => {
@@ -114,6 +203,31 @@ async function startServer() {
       return;
     }
     res.json(state);
+  });
+
+  app.patch('/api/projects/:id', (req, res) => {
+    const existing = Repository.getProject(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Projeto não encontrado.' });
+      return;
+    }
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    if (!name) {
+      res.status(400).json({ error: 'Nome do projeto obrigatório.' });
+      return;
+    }
+    Repository.updateProjectName(req.params.id, name);
+    res.json(Repository.getProjectFullState(req.params.id));
+  });
+
+  app.delete('/api/projects/:id', (req, res) => {
+    const existing = Repository.getProject(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Projeto não encontrado.' });
+      return;
+    }
+    Repository.deleteProject(req.params.id);
+    res.json({ ok: true, projects: Repository.listProjects() });
   });
 
   app.patch('/api/projects/:id/shader', (req, res) => {
@@ -155,13 +269,45 @@ async function startServer() {
         const uploadDir = path.resolve(process.cwd(), 'data/uploads', projectId);
         fs.mkdirSync(uploadDir, { recursive: true });
 
-        // 1. Scan Base Sheet
+        // Save all uploaded files first
         const baseFilename = sanitizeFilename(baseFile.originalname, 'base_sheet');
         const baseAbsPath = path.join(uploadDir, baseFilename);
         fs.writeFileSync(baseAbsPath, baseFile.buffer);
         const baseRelPath = `data/uploads/${projectId}/${baseFilename}`;
 
-        const baseScan = await scanBaseCharacterSheet(baseAbsPath, baseFile.mimetype);
+        const savedKits = kitFiles.map((kf, i) => {
+          const kitIndex = i + 1;
+          const kfName = sanitizeFilename(kf.originalname, `kit_${kitIndex}`);
+          const kfAbsPath = path.join(uploadDir, kfName);
+          fs.writeFileSync(kfAbsPath, kf.buffer);
+          return {
+            kitIndex,
+            mimeType: kf.mimetype,
+            absPath: kfAbsPath,
+            relPath: `data/uploads/${projectId}/${kfName}`,
+          };
+        });
+
+        let savedAcc: { mimeType: string; absPath: string; relPath: string } | null = null;
+        if (accFile) {
+          const accName = sanitizeFilename(accFile.originalname, 'accessories_sheet');
+          const accAbsPath = path.join(uploadDir, accName);
+          fs.writeFileSync(accAbsPath, accFile.buffer);
+          savedAcc = {
+            mimeType: accFile.mimetype,
+            absPath: accAbsPath,
+            relPath: `data/uploads/${projectId}/${accName}`,
+          };
+        }
+
+        // Run all Gemini Vision scans in parallel to avoid proxy timeouts
+        const [baseScan, kitScans, accScan] = await Promise.all([
+          scanBaseCharacterSheet(baseAbsPath, baseFile.mimetype),
+          Promise.all(savedKits.map((sk) => scanOutfitKitSheet(sk.absPath, sk.mimeType, sk.kitIndex))),
+          savedAcc ? scanAccessoriesSheet(savedAcc.absPath, savedAcc.mimeType) : Promise.resolve(null),
+        ]);
+
+        // Persist base sheet & proportions
         Repository.updateProjectStyle(projectId, baseScan.art_style);
         Repository.upsertSourceSheet({
           id: `sheet_${projectId}_base`,
@@ -174,7 +320,7 @@ async function startServer() {
           neutral_bg_hex: baseScan.neutral_bg_hex,
         });
 
-        Repository.upsertScanProportions({
+        const scanPropRecord = {
           id: `prop_${projectId}`,
           project_id: projectId,
           head_to_body_ratio: baseScan.head_to_body_ratio,
@@ -193,34 +339,40 @@ async function startServer() {
           facial_landmarks_json: JSON.stringify(baseScan.facial_landmarks),
           underwear_spec_json: JSON.stringify(baseScan.underwear_spec),
           ai_description: baseScan.ai_description,
+        };
+        Repository.upsertScanProportions(scanPropRecord);
+
+        // Initialize organic morphology from scanned sheet proportions
+        const derivedMorph = deriveMorphologyFromProportions(baseScan.art_style, scanPropRecord);
+        Repository.upsertProjectMorphology({
+          project_id: projectId,
+          style_family: derivedMorph.style_family,
+          params_json: JSON.stringify(derivedMorph.params),
+          expressions_json: JSON.stringify(DEFAULT_FACIAL_EXPRESSIONS),
+          sculpt_deltas_json: '{}',
+          updated_at: new Date().toISOString(),
         });
 
-        // 2. Scan N Outfit Kit Sheets
-        for (let i = 0; i < kitFiles.length; i++) {
-          const kf = kitFiles[i];
-          const kitIndex = i + 1;
-          const kfName = sanitizeFilename(kf.originalname, `kit_${kitIndex}`);
-          const kfAbsPath = path.join(uploadDir, kfName);
-          fs.writeFileSync(kfAbsPath, kf.buffer);
-          const kfRelPath = `data/uploads/${projectId}/${kfName}`;
-
-          const kitScan = await scanOutfitKitSheet(kfAbsPath, kf.mimetype, kitIndex);
-          const sheetId = `sheet_${projectId}_kit_${kitIndex}`;
+        // Persist outfit kits
+        for (let i = 0; i < savedKits.length; i++) {
+          const sk = savedKits[i];
+          const kitScan = kitScans[i];
+          const sheetId = `sheet_${projectId}_kit_${sk.kitIndex}`;
           Repository.upsertSourceSheet({
             id: sheetId,
             project_id: projectId,
             sheet_type: 'outfit_kit',
-            kit_index: kitIndex,
-            label: `Kit ${kitIndex} — ${kitScan.kit_name}`,
-            file_path: kfRelPath,
+            kit_index: sk.kitIndex,
+            label: `Kit ${sk.kitIndex} — ${kitScan.kit_name}`,
+            file_path: sk.relPath,
             detected_views_json: JSON.stringify(kitScan.detected_views),
             neutral_bg_hex: kitScan.neutral_bg_hex,
           });
 
           const kitRecord: OutfitKitRecord = {
-            id: `kit_${projectId}_${kitIndex}`,
+            id: `kit_${projectId}_${sk.kitIndex}`,
             project_id: projectId,
-            kit_number: kitIndex,
+            kit_number: sk.kitIndex,
             kit_name: kitScan.kit_name,
             sheet_id: sheetId,
             garments_json: JSON.stringify(kitScan.garments),
@@ -229,21 +381,15 @@ async function startServer() {
           Repository.upsertOutfitKit(kitRecord);
         }
 
-        // 3. Scan Accessories Sheet (3 views + frontal placement)
-        if (accFile) {
-          const accName = sanitizeFilename(accFile.originalname, 'accessories_sheet');
-          const accAbsPath = path.join(uploadDir, accName);
-          fs.writeFileSync(accAbsPath, accFile.buffer);
-          const accRelPath = `data/uploads/${projectId}/${accName}`;
-
-          const accScan = await scanAccessoriesSheet(accAbsPath, accFile.mimetype);
+        // Persist accessories
+        if (savedAcc && accScan) {
           Repository.upsertSourceSheet({
             id: `sheet_${projectId}_acc`,
             project_id: projectId,
             sheet_type: 'accessories',
             kit_index: 0,
             label: 'Folha de Acessórios (3 Vistas + Encaixe)',
-            file_path: accRelPath,
+            file_path: savedAcc.relPath,
             detected_views_json: JSON.stringify(accScan.detected_views),
             neutral_bg_hex: accScan.neutral_bg_hex,
           });
@@ -266,13 +412,106 @@ async function startServer() {
           Repository.replaceAccessories(projectId, records);
         }
 
-        // 4. Populate default 7 Rig Animations
+        // Populate default 7 Rig Animations
         Repository.replaceRigAnimations(projectId, buildDefaultRigAnimations(projectId));
 
         res.json(Repository.getProjectFullState(projectId));
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         res.status(500).json({ error: message });
+      }
+    }
+  );
+
+  app.put('/api/projects/:id/morphology', (req, res) => {
+    const existing = Repository.getProject(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Projeto não encontrado.' });
+      return;
+    }
+    const styleFamily = String(req.body?.style_family || 'noir_graphic') as StyleFamily;
+    const params = clampMorphologyParams(req.body?.params || {});
+    const expressions = req.body?.expressions || DEFAULT_FACIAL_EXPRESSIONS;
+    const sculptDeltas =
+      req.body?.sculpt_deltas && typeof req.body.sculpt_deltas === 'object'
+        ? req.body.sculpt_deltas
+        : {};
+
+    Repository.upsertProjectMorphology({
+      project_id: req.params.id,
+      style_family: styleFamily,
+      params_json: JSON.stringify(params),
+      expressions_json: JSON.stringify(expressions),
+      sculpt_deltas_json: JSON.stringify(sculptDeltas),
+      updated_at: new Date().toISOString(),
+    });
+    res.json(Repository.getProjectFullState(req.params.id));
+  });
+
+  app.post(
+    '/api/projects/:id/morphology/generate',
+    upload.single('referenceImage'),
+    async (req, res) => {
+      try {
+        const projectId = req.params.id;
+        const existing = Repository.getProject(projectId);
+        if (!existing) {
+          res.status(404).json({ error: 'Projeto não encontrado.' });
+          return;
+        }
+
+        const prompt = String(req.body?.prompt || '').trim();
+        const styleFamilyHint = String(req.body?.style_family || '').trim() || undefined;
+        const saveAsPreset = req.body?.save_as_preset === 'true' || req.body?.save_as_preset === true;
+        const imageFile = req.file;
+
+        if (!prompt && !imageFile) {
+          res.status(400).json({
+            error: 'Envie um prompt de descrição, uma imagem de referência ou ambos.',
+          });
+          return;
+        }
+
+        const libraryPresets = Repository.listMorphologyPresets();
+        const generated = await generateMorphologyFromPromptAndImage({
+          prompt,
+          styleFamilyHint,
+          imageBuffer: imageFile?.buffer,
+          imageMimeType: imageFile?.mimetype,
+          libraryPresets,
+        });
+
+        Repository.upsertProjectMorphology({
+          project_id: projectId,
+          style_family: generated.style_family,
+          params_json: JSON.stringify(generated.params),
+          expressions_json: JSON.stringify(generated.expressions),
+          sculpt_deltas_json: '{}',
+          updated_at: new Date().toISOString(),
+        });
+
+        let savedPreset: MorphologyPresetRecord | null = null;
+        if (saveAsPreset) {
+          savedPreset = Repository.upsertMorphologyPreset({
+            id: `mp_${Date.now()}`,
+            name: generated.preset_name,
+            style_family: generated.style_family,
+            description: generated.notes || prompt || 'Gerado por IA',
+            params_json: JSON.stringify(generated.params),
+            sculpt_deltas_json: '{}',
+            source_prompt: prompt,
+            is_builtin: 0,
+            created_at: new Date().toISOString(),
+          });
+        }
+
+        res.json({
+          projectState: Repository.getProjectFullState(projectId),
+          generated,
+          savedPreset,
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
       }
     }
   );
@@ -382,6 +621,198 @@ async function startServer() {
       return;
     }
     res.sendFile(abs);
+  });
+
+  // MakeHuman Community Clothes & Hair Catalog Search, Cached Proxy & Gemini Vision Matcher
+  app.get('/api/makehuman-assets/search', (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const slot = String(req.query.slot || 'all').trim() as MakeHumanAssetSlot | 'all';
+      const cc0Only = req.query.cc0Only === 'true' || req.query.cc0Only === '1';
+      const limit = Math.max(1, Math.min(80, Number(req.query.limit || 24)));
+      const result = searchMakeHumanCatalog({ q, slot, cc0Only, limit });
+      res.json(result);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/makehuman-assets/thumb/:nid', async (req, res) => {
+    try {
+      const nid = Number(req.params.nid);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        res.status(400).json({ error: 'ID de asset inválido.' });
+        return;
+      }
+      const thumb = await fetchAndCacheMakeHumanThumb(nid);
+      if (!thumb) {
+        res.status(404).json({ error: 'Thumbnail não encontrada.' });
+        return;
+      }
+      res.setHeader('Content-Type', thumb.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(thumb.buffer);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/makehuman-assets/mesh/:nid', async (req, res) => {
+    try {
+      const nid = Number(req.params.nid);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        res.status(400).json({ error: 'ID de asset inválido.' });
+        return;
+      }
+      const parsed = await fetchAndParseMakeHumanAsset(nid);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.json(parsed);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/makehuman-assets/texture/:nid', async (req, res) => {
+    try {
+      const nid = Number(req.params.nid);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        res.status(400).json({ error: 'ID de asset inválido.' });
+        return;
+      }
+      let tex = getCachedMakeHumanTexture(nid);
+      if (!tex) {
+        await fetchAndParseMakeHumanAsset(nid);
+        tex = getCachedMakeHumanTexture(nid);
+      }
+      if (!tex) {
+        res.status(404).json({ error: 'Textura não disponível para este asset.' });
+        return;
+      }
+      res.setHeader('Content-Type', tex.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(tex.buffer);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/makehuman-assets/match-image', upload.single('referenceImage'), async (req, res) => {
+    try {
+      const prompt = String(req.body?.prompt || '').trim();
+      const projectId = String(req.body?.projectId || '').trim();
+      const cc0Only = req.body?.cc0Only === 'true' || req.body?.cc0Only === true;
+
+      let imageBuffer: Buffer | undefined = req.file?.buffer;
+      let imageMimeType: string | undefined = req.file?.mimetype;
+
+      // If no direct file was uploaded, automatically read the project's base or outfit sheet!
+      if (!imageBuffer && projectId) {
+        const state = Repository.getProjectFullState(projectId);
+        const preferredSheet =
+          state?.sheets.find((s) => s.sheet_type === 'outfit_kit') ||
+          state?.sheets.find((s) => s.sheet_type === 'base');
+        if (preferredSheet?.file_path) {
+          const uploadsRoot = path.resolve(process.cwd(), 'data/uploads');
+          const abs = path.resolve(process.cwd(), preferredSheet.file_path);
+          if (abs.startsWith(uploadsRoot) && fs.existsSync(abs)) {
+            imageBuffer = fs.readFileSync(abs);
+            const ext = path.extname(abs).toLowerCase();
+            imageMimeType =
+              ext === '.jpg' || ext === '.jpeg'
+                ? 'image/jpeg'
+                : ext === '.webp'
+                  ? 'image/webp'
+                  : 'image/png';
+          }
+        }
+      }
+
+      if (!imageBuffer && !prompt) {
+        res.status(400).json({
+          error: 'Envie uma imagem de referência, carregue uma folha no projeto ou escreva uma descrição.',
+        });
+        return;
+      }
+
+      const matched = await matchMakeHumanAssetsFromImage({
+        imageBuffer,
+        imageMimeType,
+        prompt,
+        cc0Only,
+      });
+      res.json(matched);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // MakeHuman Community BVH Poses & Animations Search + Cached Proxy
+  app.get('/api/makehuman-poses/search', (req, res) => {
+    try {
+      const q = String(req.query.q || '').trim();
+      const category = String(req.query.category || 'all').trim() as MakeHumanPoseCategory;
+      const cc0Only = req.query.cc0Only === 'true' || req.query.cc0Only === '1';
+      const limit = Math.max(1, Math.min(80, Number(req.query.limit || 28)));
+      res.json(searchMakeHumanPoses({ q, category, cc0Only, limit }));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/makehuman-poses/thumb/:nid', async (req, res) => {
+    try {
+      const nid = Number(req.params.nid);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        res.status(400).json({ error: 'ID de pose inválido.' });
+        return;
+      }
+      const thumb = await fetchAndCacheMakeHumanPoseThumb(nid);
+      if (!thumb) {
+        res.status(404).json({ error: 'Thumbnail não encontrada.' });
+        return;
+      }
+      res.setHeader('Content-Type', thumb.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(thumb.buffer);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/makehuman-poses/bvh/:nid', async (req, res) => {
+    try {
+      const nid = Number(req.params.nid);
+      if (!Number.isInteger(nid) || nid <= 0) {
+        res.status(400).json({ error: 'ID de pose inválido.' });
+        return;
+      }
+      const data = await fetchAndCacheMakeHumanPoseBvh(nid);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.json(data);
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Ensure unknown /api/* routes return JSON instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Rota da API não encontrada.' });
+  });
+
+  // Always return JSON for Express/Multer errors on API routes
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/mcp')) {
+      const status =
+        typeof (err as { status?: number })?.status === 'number'
+          ? (err as { status: number }).status
+          : (err as { code?: string })?.code === 'LIMIT_FILE_SIZE'
+            ? 413
+            : 500;
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(status).json({ error: message });
+      return;
+    }
+    next(err);
   });
 
   const isProd = process.env.NODE_ENV === 'production';

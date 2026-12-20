@@ -3,6 +3,7 @@ import path from 'path';
 import initSqlJs, { type Database } from 'sql.js';
 import type { SchemasJsonFile } from '../../src/types/character.ts';
 import { BUILTIN_SHADER_PRESETS, BUILTIN_TEXTURE_PRESETS } from './seedData.ts';
+import { BUILTIN_MORPHOLOGY_PRESETS } from '../../src/utils/morphologyDefaults.ts';
 
 let dbInstance: Database | null = null;
 let resolvedDbPath = '';
@@ -75,8 +76,17 @@ export async function initDatabase(): Promise<Database> {
 
 function seedBuiltins(db: Database): void {
   const shaderStmt = db.prepare(
-    `INSERT OR IGNORE INTO shader_presets (id, name, category, description, uniforms_json, glsl_vertex, glsl_fragment, godot_gdshader, is_builtin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO shader_presets (id, name, category, description, uniforms_json, glsl_vertex, glsl_fragment, godot_gdshader, is_builtin)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       category = excluded.category,
+       description = excluded.description,
+       uniforms_json = excluded.uniforms_json,
+       glsl_vertex = excluded.glsl_vertex,
+       glsl_fragment = excluded.glsl_fragment,
+       godot_gdshader = excluded.godot_gdshader
+     WHERE shader_presets.is_builtin = 1`
   );
   for (const s of BUILTIN_SHADER_PRESETS) {
     shaderStmt.run([
@@ -108,6 +118,33 @@ function seedBuiltins(db: Database): void {
     ]);
   }
   texStmt.free();
+
+  const morphStmt = db.prepare(
+    `INSERT INTO morphology_presets
+     (id, name, style_family, description, params_json, sculpt_deltas_json, source_prompt, is_builtin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       name = excluded.name,
+       style_family = excluded.style_family,
+       description = excluded.description,
+       params_json = excluded.params_json,
+       source_prompt = excluded.source_prompt
+     WHERE morphology_presets.is_builtin = 1`
+  );
+  for (const m of BUILTIN_MORPHOLOGY_PRESETS) {
+    morphStmt.run([
+      m.id,
+      m.name,
+      m.style_family,
+      m.description,
+      m.params_json,
+      m.sculpt_deltas_json,
+      m.source_prompt,
+      m.is_builtin,
+      m.created_at,
+    ]);
+  }
+  morphStmt.free();
 }
 
 export function persistDatabase(): void {

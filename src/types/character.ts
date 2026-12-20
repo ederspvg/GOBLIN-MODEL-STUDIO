@@ -23,14 +23,69 @@ export type TexturePresetId =
   | 'realistic_pbr'
   | 'retro_2d_crisp';
 
+export type AnimationCategory =
+  | 'locomotion'
+  | 'stealth_acrobatics'
+  | 'climbing'
+  | 'water_diving'
+  | 'melee_combat'
+  | 'firearms'
+  | 'melee_weapons'
+  | 'vehicles'
+  | 'equipment';
+
 export type AnimationClipName =
+  // Locomoção & Fuga
   | 'T_Pose'
   | 'Idle_Breathing'
   | 'Walk_Cycle'
   | 'Run_Cycle'
+  | 'Sprint_Panic_Flee'
+  | 'Exhausted_Injured_Walk'
+  | 'Turn_Look_Behind'
+  // Furtividade, Agachar, Saltos & Acrobacia
+  | 'Crouch_Idle'
+  | 'Crouch_Walk'
+  | 'Prone_Crawl'
   | 'Jump_Action'
-  | 'Talk_Gesture'
-  | 'Combat_Ready';
+  | 'Running_Vault'
+  | 'Combat_Roll'
+  | 'Hard_Landing'
+  // Escalada & Travessia
+  | 'Climb_Ladder'
+  | 'Climb_Wall_Ledge'
+  | 'Ledge_Hang_Shimmy'
+  | 'Ledge_Pull_Up'
+  // Água, Lagos & Túneis Alagados
+  | 'Swim_Surface_Freestyle'
+  | 'Swim_Tread_Water'
+  | 'Dive_Underwater_Swim'
+  | 'Dive_Plunge_Entry'
+  // Combate Corpo a Corpo & Luta
+  | 'Combat_Ready'
+  | 'Melee_Punch_Combo'
+  | 'Melee_Roundhouse_Kick'
+  | 'Combat_Block_Guard'
+  | 'Combat_Dodge_Step'
+  // Armas de Fogo
+  | 'Pistol_Aim_Shoot'
+  | 'Rifle_Aim_Shoot'
+  | 'Weapon_Reload'
+  | 'Cover_Peek_Shoot'
+  // Armas Brancas
+  | 'Blade_Slash_Combo'
+  | 'Heavy_Axe_Swing'
+  | 'Stealth_Takedown'
+  // Pilotagem de Veículos
+  | 'Drive_Car_Steer'
+  | 'Ride_Motorcycle'
+  | 'Pilot_Boat_Helm'
+  // Equipamentos, Investigação & Diálogo
+  | 'Photo_Camera_Shoot'
+  | 'Smartphone_Inspect'
+  | 'Flashlight_Search'
+  | 'Interact_Pickup_Door'
+  | 'Talk_Gesture';
 
 export interface DetectedViewBox {
   view: ViewName;
@@ -217,10 +272,161 @@ export interface ExportBundleRecord {
   created_at: string;
 }
 
+export type StyleFamily = 'noir_graphic' | 'realistic' | 'cartoon_stylized' | 'anime';
+
+export type UnderwearStyleId = 'minimal' | 'athletic' | 'none';
+
+export interface SceneLightSettings {
+  azimuthDeg: number;       // -180 .. 180 horizontal orbit angle of scene lamp
+  elevationDeg: number;     // -15 .. 85 vertical height angle of scene lamp
+  intensity: number;        // 0.35 .. 2.20 lamp brightness
+  color: string;            // #RRGGBB lamp color
+  ambientIntensity: number; // 0.15 .. 0.85 ambient fill lift
+  showLampGizmo: boolean;   // show glowing 3D bulb + direction ray in viewport
+}
+
+export type HairStyleId =
+  // UUH
+  | 'swept_messy'
+  | 'pixie_asymmetric'
+  | 'dreads_bun'
+  | 'spiky_brawler'
+  | 'wavy_shoulder'
+  // Cavaleiros do Zodíaco (Saint Seiya)
+  | 'seiya_spiky'
+  | 'shiryu_long'
+  | 'shun_layered'
+  | 'ikki_sharp'
+  | 'hyoga_bangs'
+  | 'saori_imperial'
+  // Yu Yu Hakusho
+  | 'yusuke_slick'
+  | 'kuwabara_pompadour'
+  | 'kurama_flowing'
+  | 'hiei_flames'
+  | 'botan_ponytail'
+  | 'keiko_bob'
+  // Cyberpunk & Passarela (Fashion Runway)
+  | 'cyber_undercut'
+  | 'cyber_bob'
+  | 'runway_sleek'
+  | 'runway_editorial'
+  // Clássicos & Careca
+  | 'short_noir'
+  | 'long_strands'
+  | 'punk_locs'
+  | 'bob_gothic'
+  | 'bald';
+
+export type CharacterGender = 'male' | 'female';
+
+export interface MorphologyParams {
+  // Explicit anatomical gender (Homem / Mulher)
+  gender?: CharacterGender;
+
+  // Body proportions (MakeHuman / Conan Exiles style)
+  height_m: number;          // 1.35 .. 2.15
+  head_scale: number;        // 0.78 .. 1.42
+  neck_length: number;       // 0.75 .. 1.35
+  neck_thickness: number;    // 0.72 .. 1.40
+  shoulder_width: number;    // 0.72 .. 1.42
+  chest_volume: number;      // 0.70 .. 1.45
+  bust_volume: number;       // 0.00 .. 1.00 (anatomical chest/bust contour)
+  waist_width: number;       // 0.65 .. 1.45
+  hip_width: number;         // 0.72 .. 1.42
+  glute_volume: number;      // 0.65 .. 1.45
+  arm_length: number;        // 0.80 .. 1.25
+  arm_thickness: number;     // 0.70 .. 1.45
+  leg_length: number;        // 0.78 .. 1.28
+  leg_thickness: number;     // 0.70 .. 1.45
+  hand_scale: number;        // 0.75 .. 1.55
+  foot_scale: number;        // 0.75 .. 1.50
+  muscle_definition: number; // 0.00 .. 1.00
+  body_fat: number;          // 0.00 .. 1.00
+  posture_slouch: number;    // -0.5 .. 0.8
+
+  // Head & Facial anatomy
+  face_width: number;        // 0.75 .. 1.35
+  jaw_width: number;         // 0.65 .. 1.45
+  jaw_sharpness: number;     // 0.00 .. 1.00
+  chin_length: number;       // 0.65 .. 1.45
+  cheekbone_prominence: number; // 0.00 .. 1.00
+  cheek_hollow: number;      // 0.00 .. 1.00
+  brow_ridge: number;        // 0.00 .. 1.00
+  eye_size: number;          // 0.65 .. 1.55
+  eye_spacing: number;       // 0.78 .. 1.28
+  eye_tilt: number;          // -0.6 .. 0.6
+  nose_length: number;       // 0.65 .. 1.48
+  nose_width: number;        // 0.65 .. 1.48
+  nose_bridge: number;       // 0.00 .. 1.00
+  mouth_width: number;       // 0.70 .. 1.35
+  lip_fullness: number;      // 0.25 .. 1.45
+  ear_size: number;          // 0.65 .. 1.55
+  ear_pointiness: number;    // 0.00 .. 1.00
+
+  // Surface, Hair & Pigment
+  skin_hex: string;
+  hair_hex: string;
+  hair_accent_hex: string;
+  hair_style: HairStyleId;
+  hair_volume: number;       // 0.60 .. 1.50
+  eye_left_hex: string;
+  eye_right_hex: string;     // allows heterochromia (e.g. Dimitri)
+  underwear_hex: string;
+  underwear_style: UnderwearStyleId;
+  facial_scar: number;       // 0.00 .. 1.00 (noir/claw scar accent on face)
+  facial_hair: number;       // 0.00 .. 1.00 (stubble / goatee noir shading)
+  eyeliner_intensity: number;// 0.00 .. 1.00 (graphic-novel lash & eye framing)
+  noir_ink_crevice: number;  // 0.00 .. 1.00 (Wolf Among Us hand-inked cavity shading)
+}
+
+export interface FacialExpressionWeights {
+  blink: number;       // 0..1
+  jaw_open: number;    // 0..1
+  smile: number;       // 0..1
+  frown_anger: number; // 0..1
+  surprise: number;    // 0..1
+  sneer: number;       // 0..1
+}
+
+export type SculptBrushMode = 'orbit' | 'grab' | 'inflate' | 'carve' | 'smooth' | 'crease';
+
+export interface SculptBrushSettings {
+  mode: SculptBrushMode;
+  radius: number;   // 0.03 .. 0.25 meters
+  strength: number; // 0.05 .. 1.0
+  symmetryX: boolean;
+}
+
+// Sparse map: partKey -> { vertexIndexStr: [dx, dy, dz] }
+export type SculptDeltasMap = Record<string, Record<string, [number, number, number]>>;
+
+export interface MorphologyPresetRecord {
+  id: string;
+  name: string;
+  style_family: StyleFamily;
+  description: string;
+  params_json: string;
+  sculpt_deltas_json: string;
+  source_prompt: string;
+  is_builtin: number;
+  created_at: string;
+}
+
+export interface ProjectMorphologyRecord {
+  project_id: string;
+  style_family: StyleFamily;
+  params_json: string;
+  expressions_json: string;
+  sculpt_deltas_json: string;
+  updated_at: string;
+}
+
 export interface ProjectFullState {
   project: ProjectRecord;
   sheets: SourceSheetRecord[];
   proportions: ScanProportionsRecord | null;
+  morphology: ProjectMorphologyRecord | null;
   textures: GeneratedTextureRecord[];
   outfitKits: OutfitKitRecord[];
   accessories: AccessoryRecord[];

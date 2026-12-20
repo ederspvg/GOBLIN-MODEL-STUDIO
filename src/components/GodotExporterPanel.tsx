@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Download, Box, Terminal, FileCode2 } from 'lucide-react';
+import { Download, Box, Terminal, FileCode2, FileText } from 'lucide-react';
 import type { ProjectFullState, ShaderPresetRecord } from '../types/character';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 interface GodotExporterPanelProps {
   projectState: ProjectFullState;
   activeShader: ShaderPresetRecord;
   onDownloadZip: () => Promise<void>;
   onDownloadGlb: () => Promise<void>;
+  onDownloadMarkdown: () => void;
   downloadingZip: boolean;
 }
 
@@ -15,6 +17,7 @@ export function GodotExporterPanel({
   activeShader,
   onDownloadZip,
   onDownloadGlb,
+  onDownloadMarkdown,
   downloadingZip,
 }: GodotExporterPanelProps) {
   const [blenderResult, setBlenderResult] = useState<string | null>(null);
@@ -24,10 +27,14 @@ export function GodotExporterPanel({
     setRunningBlender(true);
     setBlenderResult(null);
     try {
-      const res = await fetch(`/api/projects/${projectState.project.id}/run-blender`, {
+      const data = await safeFetchJson<{
+        ok: boolean;
+        durationSec?: number;
+        logFile?: string;
+        error?: string;
+      }>(`/api/projects/${projectState.project.id}/run-blender`, {
         method: 'POST',
       });
-      const data = await res.json();
       setBlenderResult(
         data.ok
           ? `Build local no Blender concluído em ${data.durationSec}s (log: ${data.logFile}).`
@@ -53,6 +60,15 @@ export function GodotExporterPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onDownloadMarkdown}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-xs font-semibold border border-emerald-500/50 cursor-pointer whitespace-nowrap shrink-0"
+            title="Salvar ficha técnica completa em Markdown (.md) com URLs, códigos, cores, gênero e medidas"
+          >
+            <FileText className="w-4 h-4 text-emerald-400" />
+            <span>Salvar Ficha (.md)</span>
+          </button>
           <button
             type="button"
             onClick={onDownloadGlb}
