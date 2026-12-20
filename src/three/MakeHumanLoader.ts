@@ -228,6 +228,231 @@ export function evaluateMakeHumanMorphology(
   applyBiTarget('hand_large', 'hand_small', (mp.hand_scale - 1.0) * 2.2);
   applyBiTarget('foot_large', 'foot_small', (mp.foot_scale - 1.0) * 2.2);
 
+  // 4b. Radial Arm & Leg Thickness (works identically on male & female MakeHuman meshes,
+  //     and propagates automatically to all barycentric-fitted .mhclo garments!)
+  const armThickDelta = clamp((mp.arm_thickness - 1.0) * 1.18, -0.42, 0.62);
+  const legThickDelta = clamp((mp.leg_thickness - 1.0) * 1.18, -0.42, 0.62);
+  if (Math.abs(armThickDelta) > 0.004 || Math.abs(legThickDelta) > 0.004) {
+    const rawBonePos = (name: string): [number, number, number] => {
+      const b = assets.bones.find((x) => x.name === name);
+      if (!b || !b.jointVerts || b.jointVerts.length === 0) return [0, 0, 0];
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let k = 0; k < b.jointVerts.length; k++) {
+        const vi = b.jointVerts[k] * 3;
+        x += pos[vi];
+        y += pos[vi + 1];
+        z += pos[vi + 2];
+      }
+      const inv = 1 / b.jointVerts.length;
+      return [x * inv, y * inv, z * inv];
+    };
+
+    const boneIndexByName = new Map<string, number>();
+    for (const b of assets.bones) {
+      boneIndexByName.set(b.name, b.index);
+    }
+
+    const idxLShoulder = boneIndexByName.get('LeftShoulder') ?? 7;
+    const idxLUpperArm = boneIndexByName.get('LeftUpperArm') ?? 8;
+    const idxLLowerArm = boneIndexByName.get('LeftLowerArm') ?? 9;
+    const idxLHand = boneIndexByName.get('LeftHand') ?? 10;
+
+    const idxRShoulder = boneIndexByName.get('RightShoulder') ?? 26;
+    const idxRUpperArm = boneIndexByName.get('RightUpperArm') ?? 27;
+    const idxRLowerArm = boneIndexByName.get('RightLowerArm') ?? 28;
+    const idxRHand = boneIndexByName.get('RightHand') ?? 29;
+
+    const idxHips = boneIndexByName.get('Hips') ?? 1;
+    const idxLUpperLeg = boneIndexByName.get('LeftUpperLeg') ?? 45;
+    const idxLLowerLeg = boneIndexByName.get('LeftLowerLeg') ?? 46;
+    const idxLFoot = boneIndexByName.get('LeftFoot') ?? 47;
+    const idxRUpperLeg = boneIndexByName.get('RightUpperLeg') ?? 49;
+    const idxRLowerLeg = boneIndexByName.get('RightLowerLeg') ?? 50;
+    const idxRFoot = boneIndexByName.get('RightFoot') ?? 51;
+
+    const pLUpperArm = rawBonePos('LeftUpperArm');
+    const pLLowerArm = rawBonePos('LeftLowerArm');
+    const pLHand = rawBonePos('LeftHand');
+    const pRUpperArm = rawBonePos('RightUpperArm');
+    const pRLowerArm = rawBonePos('RightLowerArm');
+    const pRHand = rawBonePos('RightHand');
+
+    const pLUpperLeg = rawBonePos('LeftUpperLeg');
+    const pLLowerLeg = rawBonePos('LeftLowerLeg');
+    const pLFoot = rawBonePos('LeftFoot');
+    const pRUpperLeg = rawBonePos('RightUpperLeg');
+    const pRLowerLeg = rawBonePos('RightLowerLeg');
+    const pRFoot = rawBonePos('RightFoot');
+
+    const projectOnSegment = (
+      vx: number,
+      vy: number,
+      vz: number,
+      a: [number, number, number],
+      b: [number, number, number]
+    ): { px: number; py: number; pz: number; t: number } => {
+      const abx = b[0] - a[0];
+      const aby = b[1] - a[1];
+      const abz = b[2] - a[2];
+      const lenSq = abx * abx + aby * aby + abz * abz;
+      const t =
+        lenSq > 1e-8
+          ? clamp(((vx - a[0]) * abx + (vy - a[1]) * aby + (vz - a[2]) * abz) / lenSq, 0, 1)
+          : 0;
+      return {
+        px: a[0] + abx * t,
+        py: a[1] + aby * t,
+        pz: a[2] + abz * t,
+        t,
+      };
+    };
+
+    const skinIdx = assets.skinIndices;
+    const skinW = assets.skinWeights;
+    const bodyVerts = assets.parts.body;
+    // Deduplicate body vertex indices once so no vertex gets scaled twice
+    const visited = new Uint8Array(assets.vertexCount);
+
+    for (let bi = 0; bi < bodyVerts.length; bi++) {
+      const vIdx = bodyVerts[bi];
+      if (visited[vIdx]) continue;
+      visited[vIdx] = 1;
+
+      const s4 = vIdx * 4;
+      let wLArmU = 0;
+      let wLArmL = 0;
+      let wLShoulder = 0;
+      let wLHand = 0;
+      let wRArmU = 0;
+      let wRArmL = 0;
+      let wRShoulder = 0;
+      let wRHand = 0;
+      let wLLegU = 0;
+      let wLLegL = 0;
+      let wLFoot = 0;
+      let wRLegU = 0;
+      let wRLegL = 0;
+      let wRFoot = 0;
+      let wHips = 0;
+
+      for (let k = 0; k < 4; k++) {
+        const w = skinW[s4 + k] / 255;
+        if (w <= 0.001) continue;
+        const bIdx = skinIdx[s4 + k];
+        if (bIdx === idxLUpperArm) wLArmU += w;
+        else if (bIdx === idxLLowerArm) wLArmL += w;
+        else if (bIdx === idxLShoulder) wLShoulder += w;
+        else if (bIdx === idxLHand || (bIdx >= 11 && bIdx <= 25)) wLHand += w;
+        else if (bIdx === idxRUpperArm) wRArmU += w;
+        else if (bIdx === idxRLowerArm) wRArmL += w;
+        else if (bIdx === idxRShoulder) wRShoulder += w;
+        else if (bIdx === idxRHand || (bIdx >= 30 && bIdx <= 44)) wRHand += w;
+        else if (bIdx === idxLUpperLeg) wLLegU += w;
+        else if (bIdx === idxLLowerLeg) wLLegL += w;
+        else if (bIdx === idxLFoot || bIdx === 48) wLFoot += w;
+        else if (bIdx === idxRUpperLeg) wRLegU += w;
+        else if (bIdx === idxRLowerLeg) wRLegL += w;
+        else if (bIdx === idxRFoot || bIdx === 52) wRFoot += w;
+        else if (bIdx === idxHips) wHips += w;
+      }
+
+      const vi = vIdx * 3;
+      const vx = pos[vi];
+      const vy = pos[vi + 1];
+      const vz = pos[vi + 2];
+
+      // Arms (Left or Right)
+      if (Math.abs(armThickDelta) > 0.004) {
+        const leftArmW = wLArmU + wLArmL;
+        const rightArmW = wRArmU + wRArmL;
+        if (leftArmW > 0.02 || rightArmW > 0.02) {
+          const isLeft = leftArmW >= rightArmW;
+          const wUpper = isLeft ? wLArmU : wRArmU;
+          const wLower = isLeft ? wLArmL : wRArmL;
+          const wSh = isLeft ? wLShoulder : wRShoulder;
+          const wHd = isLeft ? wLHand : wRHand;
+          const armW = wUpper + wLower;
+          const pU = isLeft ? pLUpperArm : pRUpperArm;
+          const pL = isLeft ? pLLowerArm : pRLowerArm;
+          const pH = isLeft ? pLHand : pRHand;
+
+          const projU = projectOnSegment(vx, vy, vz, pU, pL);
+          const projL = projectOnSegment(vx, vy, vz, pL, pH);
+          const fU = wUpper / Math.max(1e-5, armW);
+          const fL = wLower / Math.max(1e-5, armW);
+          const px = projU.px * fU + projL.px * fL;
+          const py = projU.py * fU + projL.py * fL;
+          const pz = projU.pz * fU + projL.pz * fL;
+
+          // Smooth taper at shoulder socket & wrist so hands stay true to hand_scale
+          const shoulderFade = clamp(1.0 - wSh * 0.72, 0.28, 1.0);
+          const wristFade = clamp(1.0 - wHd * 1.15, 0.0, 1.0);
+          const influence = clamp(armW * shoulderFade * wristFade, 0, 1);
+
+          if (influence > 0.01) {
+            const kScale = armThickDelta * influence;
+            pos[vi] = vx + (vx - px) * kScale;
+            pos[vi + 1] = vy + (vy - py) * kScale;
+            pos[vi + 2] = vz + (vz - pz) * kScale;
+          }
+        }
+      }
+
+      // Legs (Left or Right)
+      if (Math.abs(legThickDelta) > 0.004) {
+        const leftLegW = wLLegU + wLLegL;
+        const rightLegW = wRLegU + wRLegL;
+        if (leftLegW > 0.02 || rightLegW > 0.02) {
+          const isLeft = leftLegW >= rightLegW;
+          const wUpper = isLeft ? wLLegU : wRLegU;
+          const wLower = isLeft ? wLLegL : wRLegL;
+          const wFt = isLeft ? wLFoot : wRFoot;
+          const legW = wUpper + wLower;
+          const pU = isLeft ? pLUpperLeg : pRUpperLeg;
+          const pL = isLeft ? pLLowerLeg : pRLowerLeg;
+          const pF = isLeft ? pLFoot : pRFoot;
+
+          const projU = projectOnSegment(vx, vy, vz, pU, pL);
+          const projL = projectOnSegment(vx, vy, vz, pL, pF);
+          const fU = wUpper / Math.max(1e-5, legW);
+          const fL = wLower / Math.max(1e-5, legW);
+          const px = projU.px * fU + projL.px * fL;
+          const py = projU.py * fU + projL.py * fL;
+          const pz = projU.pz * fU + projL.pz * fL;
+
+          // Smooth taper into pelvis and ankle so groin & feet stay clean
+          const hipFade = clamp(1.0 - wHips * 0.85, 0.15, 1.0);
+          const ankleFade = clamp(1.0 - wFt * 1.15, 0.0, 1.0);
+          const influence = clamp(legW * hipFade * ankleFade, 0, 1);
+
+          if (influence > 0.01) {
+            const kScale = legThickDelta * influence;
+            let dx = (vx - px) * kScale;
+            const dy = (vy - py) * kScale;
+            const dz = (vz - pz) * kScale;
+
+            // Prevent inner thighs from crossing the X=0 sagittal midline when thickening
+            if (legThickDelta > 0) {
+              const nextX = vx + dx;
+              const minClearance = 0.004;
+              if (vx > minClearance && nextX < minClearance) {
+                dx = minClearance - vx;
+              } else if (vx < -minClearance && nextX > -minClearance) {
+                dx = -minClearance - vx;
+              }
+            }
+
+            pos[vi] = vx + dx;
+            pos[vi + 1] = vy + dy;
+            pos[vi + 2] = vz + dz;
+          }
+        }
+      }
+    }
+  }
+
   // 5. Head & Facial Sculpting (plus gentle style-family accent for anime/cartoon)
   const isAnime = styleFamily === 'anime';
   const isCartoon = styleFamily === 'cartoon_stylized';

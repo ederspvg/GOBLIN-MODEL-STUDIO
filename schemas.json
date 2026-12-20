@@ -162,6 +162,14 @@
         { "name": "sculpt_deltas_json", "type": "TEXT", "notNull": true },
         { "name": "updated_at", "type": "TEXT", "notNull": true }
       ]
+    },
+    {
+      "name": "project_studio_state",
+      "columns": [
+        { "name": "project_id", "type": "TEXT", "primaryKey": true, "references": "projects(id) ON DELETE CASCADE" },
+        { "name": "state_json", "type": "TEXT", "notNull": true },
+        { "name": "updated_at", "type": "TEXT", "notNull": true }
+      ]
     }
   ]
 }

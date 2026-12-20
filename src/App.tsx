@@ -13,6 +13,10 @@ import {
   Sun,
   Focus,
   FileText,
+  FileUp,
+  FolderOpen,
+  Save,
+  Loader2,
 } from 'lucide-react';
 import type {
   AnimationClipName,
@@ -20,7 +24,9 @@ import type {
   MorphologyParams,
   MorphologyPresetRecord,
   ProjectFullState,
-  ProjectRecord,
+  ProjectLibrarySummary,
+  ProjectStudioState,
+  SavedMakeHumanAssetRef,
   SceneLightSettings,
   SculptBrushSettings,
   SculptDeltasMap,
@@ -35,12 +41,17 @@ import { TextureStudio } from './components/TextureStudio';
 import { Viewport3D, type LightingMood, type Viewport3DHandle } from './components/Viewport3D';
 import { MorphologyStudioPanel } from './components/MorphologyStudioPanel';
 import { AgentIntegrationModal } from './components/AgentIntegrationModal';
+import { ProjectLibraryModal } from './components/ProjectLibraryModal';
 import { GodotExporterPanel } from './components/GodotExporterPanel';
 import { ANIMATION_CLIPS } from './three/RigAndAnimations';
 import { GAME_ANIMATION_CATALOG } from './three/GameActionAnimations';
-import type { ParsedBvhClip } from './three/MakeHumanBvhRetargeter';
+import {
+  fetchAndParseMakeHumanBvhPose,
+  type ParsedBvhClip,
+} from './three/MakeHumanBvhRetargeter';
 import { DEFAULT_SCENE_LIGHT } from './three/ShadersGLSL';
-import { triggerGlbDownload } from './three/GlbExportHelper';
+import JSZip from 'jszip';
+import { triggerGlbBytesDownload } from './three/GlbExportHelper';
 import { safeFetchJson } from './utils/safeFetchJson';
 import {
   clampMorphologyParams,
@@ -51,9 +62,15 @@ import {
 import { cloneSculptDeltas } from './three/SculptEngine';
 import { loadMakeHumanAssets } from './three/MakeHumanLoader';
 import type { UploadedBaseMeshAsset } from './three/CustomBaseMeshLoader';
-import type { EquippedMakeHumanAsset, FittedAssetReport } from './three/MhCloFitter';
+import {
+  fetchParsedMhCloAsset,
+  type EquippedMakeHumanAsset,
+  type FittedAssetReport,
+  type MakeHumanSlot,
+} from './three/MhCloFitter';
 import type { ColorOverridePair } from './three/AccessoryBuilder';
 import { downloadCharacterMarkdown } from './utils/characterMarkdownExporter';
+import { parseCharacterBlueprintMarkdown } from './utils/characterMarkdownImporter';
 
 const PIPELINE_STEPS = [
   { id: 1, label: '1. Folhas' },
@@ -84,9 +101,14 @@ export default function App() {
   const [activeStage, setActiveStage] = useState<number>(1);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [agentModalOpen, setAgentModalOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [forceNewProject, setForceNewProject] = useState(false);
+  const [importingMd, setImportingMd] = useState(false);
+  const [importMdError, setImportMdError] = useState<string | null>(null);
+  const [restoringMessage, setRestoringMessage] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [projects, setProjects] = useState<ProjectLibrarySummary[]>([]);
   const [projectState, setProjectState] = useState<ProjectFullState | null>(null);
   const [shaders, setShaders] = useState<ShaderPresetRecord[]>([]);
   const [texturePresets, setTexturePresets] = useState<TexturePresetRecord[]>([]);
@@ -154,8 +176,22 @@ export default function App() {
   );
 
   const viewportRef = useRef<Viewport3DHandle | null>(null);
+  const topMdInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const skipNextAutoSaveRef = useRef(true);
+  const loadSessionRef = useRef(0);
+  const hydratingAssetsRef = useRef(false);
+  const lastExportedAtRef = useRef<string | null>(null);
+  const concludedAtRef = useRef<string | null>(null);
+
+  const refreshProjectsList = async () => {
+    try {
+      const list = await safeFetchJson<ProjectLibrarySummary[]>('/api/projects');
+      if (Array.isArray(list)) setProjects(list);
+    } catch {
+      // ignore transient refresh failure
+    }
+  };
 
   useEffect(() => {
     // Preload MakeHuman CC0 sculpted base mesh in background immediately on app launch
@@ -163,47 +199,199 @@ export default function App() {
     Promise.all([
       safeFetchJson<ShaderPresetRecord[]>('/api/shaders'),
       safeFetchJson<TexturePresetRecord[]>('/api/texture-presets'),
-      safeFetchJson<ProjectRecord[]>('/api/projects'),
+      safeFetchJson<ProjectLibrarySummary[]>('/api/projects'),
       safeFetchJson<MorphologyPresetRecord[]>('/api/morphology-presets'),
     ])
       .then(async ([shaderList, texList, projList, morphList]) => {
-        setShaders(Array.isArray(shaderList) ? shaderList : []);
+        const safeShaders = Array.isArray(shaderList) ? shaderList : [];
+        setShaders(safeShaders);
         setTexturePresets(Array.isArray(texList) ? texList : []);
         setProjects(Array.isArray(projList) ? projList : []);
         setMorphologyPresets(Array.isArray(morphList) ? morphList : []);
 
-        if (Array.isArray(shaderList) && shaderList.length > 0) {
-          const first = shaderList[0] as ShaderPresetRecord;
+        if (safeShaders.length > 0) {
+          const first = safeShaders[0];
           setActiveShaderId(first.id);
           setShaderUniforms(JSON.parse(first.uniforms_json));
         }
 
         if (Array.isArray(projList) && projList.length > 0) {
           const full = await safeFetchJson<ProjectFullState>(`/api/projects/${projList[0].id}`);
-          applyLoadedProject(full);
+          applyLoadedProject(full, { shaderCatalog: safeShaders });
         }
       })
       .catch(() => {});
   }, []);
 
-  const applyLoadedProject = (full: ProjectFullState) => {
-    skipNextAutoSaveRef.current = true;
-    setProjectState(full);
-    setProjects((prev) => {
-      const idx = prev.findIndex((p) => p.id === full.project.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = full.project;
-        return copy;
+  const buildStudioStateSnapshot = (overrides?: {
+    lastExportedAt?: string | null;
+    concludedAt?: string | null;
+    activeStageOverride?: number;
+  }): ProjectStudioState => {
+    const mhRefs: SavedMakeHumanAssetRef[] = equippedMhAssets.map((a) => ({
+      nid: a.nid,
+      title: a.title,
+      slot: a.slot,
+      license: a.license,
+      tintHex: a.tintHex,
+      useOriginalTexture: a.useOriginalTexture,
+      thumbUrl: a.thumbProxyUrl,
+    }));
+    return {
+      activeStage: overrides?.activeStageOverride ?? activeStage,
+      equippedMhAssets: mhRefs,
+      selectedKitIndex,
+      kitGarmentColors,
+      enabledAccessoryIds: Array.from(enabledAccessoryIds),
+      accessoryColors,
+      shaderUniforms,
+      sceneLight,
+      lightingMood,
+      viewportBrightness,
+      activeClip,
+      activeBvhNid: activeBvhClip?.nid ?? null,
+      activeBvhName: activeBvhClip?.name ?? null,
+      exportAnimationIds: Array.from(exportAnimationIds),
+      lastExportedAt:
+        overrides && 'lastExportedAt' in overrides
+          ? overrides.lastExportedAt
+          : lastExportedAtRef.current,
+      concludedAt:
+        overrides && 'concludedAt' in overrides
+          ? overrides.concludedAt
+          : concludedAtRef.current,
+    };
+  };
+
+  const persistFullProjectNow = async (
+    pid: string,
+    options?: {
+      markExported?: boolean;
+      markConcluded?: boolean;
+      showToast?: boolean;
+      overrideMorph?: {
+        style_family: StyleFamily;
+        params: MorphologyParams;
+        expressions: FacialExpressionWeights;
+        sculpt_deltas: SculptDeltasMap;
+      };
+    }
+  ) => {
+    setSavingMorphology(true);
+    try {
+      const now = new Date().toISOString();
+      if (options?.markExported) {
+        lastExportedAtRef.current = now;
+        concludedAtRef.current = now;
+      } else if (options?.markConcluded) {
+        concludedAtRef.current = now;
       }
-      return [full.project, ...prev];
-    });
+
+      const morph = options?.overrideMorph || {
+        style_family: styleFamily,
+        params: morphologyParams,
+        expressions: facialExpressions,
+        sculpt_deltas: sculptDeltas,
+      };
+      const snapshot = buildStudioStateSnapshot();
+
+      const res = await safeFetchJson<{ ok: boolean; projects?: ProjectLibrarySummary[] }>(
+        `/api/projects/${pid}/studio-state`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            target_shader_id: activeShaderId,
+            morphology: morph,
+            state: snapshot,
+          }),
+        }
+      );
+      if (Array.isArray(res.projects)) {
+        setProjects(res.projects);
+      }
+      if (options?.showToast) {
+        setSavedNotice('Projeto salvo na biblioteca ✓');
+        window.setTimeout(() => setSavedNotice(null), 2600);
+      }
+    } catch {
+      // Non-fatal auto-save retry on next edit
+    } finally {
+      setSavingMorphology(false);
+    }
+  };
+
+  const applyLoadedProject = (
+    full: ProjectFullState,
+    options?: { openIn3D?: boolean; shaderCatalog?: ShaderPresetRecord[] }
+  ) => {
+    const session = ++loadSessionRef.current;
+    skipNextAutoSaveRef.current = true;
+    hydratingAssetsRef.current = false;
+    setRestoringMessage(null);
+    setProjectState(full);
+
+    const shaderList = options?.shaderCatalog || shaders;
+
+    // Parse persisted studio state if present
+    let savedStudio: Partial<ProjectStudioState> | null = null;
+    if (full.studioState?.state_json) {
+      try {
+        savedStudio = JSON.parse(full.studioState.state_json) as Partial<ProjectStudioState>;
+      } catch {
+        savedStudio = null;
+      }
+    }
+
+    lastExportedAtRef.current = savedStudio?.lastExportedAt ?? full.exports[0]?.created_at ?? null;
+    concludedAtRef.current = savedStudio?.concludedAt ?? null;
+
     if (full.project.target_shader_id) {
       setActiveShaderId(full.project.target_shader_id);
-      const found = shaders.find((s) => s.id === full.project.target_shader_id);
-      if (found) setShaderUniforms(JSON.parse(found.uniforms_json));
+      const found = shaderList.find((s) => s.id === full.project.target_shader_id);
+      if (savedStudio?.shaderUniforms) {
+        setShaderUniforms({ ...DEFAULT_UNIFORMS, ...savedStudio.shaderUniforms });
+      } else if (found) {
+        setShaderUniforms(JSON.parse(found.uniforms_json));
+      }
+    } else if (savedStudio?.shaderUniforms) {
+      setShaderUniforms({ ...DEFAULT_UNIFORMS, ...savedStudio.shaderUniforms });
     }
-    setEnabledAccessoryIds(new Set(full.accessories.map((a) => a.id)));
+
+    // Restore accessories enabled state & custom colors
+    if (Array.isArray(savedStudio?.enabledAccessoryIds)) {
+      const validIds = new Set(full.accessories.map((a) => a.id));
+      setEnabledAccessoryIds(
+        new Set(savedStudio.enabledAccessoryIds.filter((id) => validIds.has(id)))
+      );
+    } else {
+      setEnabledAccessoryIds(new Set(full.accessories.map((a) => a.id)));
+    }
+    setAccessoryColors(savedStudio?.accessoryColors || {});
+
+    // Restore kit selection & kit colors
+    setSelectedKitIndex(
+      typeof savedStudio?.selectedKitIndex === 'number'
+        ? Math.max(0, Math.min(Math.max(0, full.outfitKits.length - 1), savedStudio.selectedKitIndex))
+        : 0
+    );
+    setKitGarmentColors(savedStudio?.kitGarmentColors || {});
+
+    // Restore lighting & animations
+    setSceneLight(savedStudio?.sceneLight ? { ...DEFAULT_SCENE_LIGHT, ...savedStudio.sceneLight } : DEFAULT_SCENE_LIGHT);
+    setLightingMood(savedStudio?.lightingMood || 'studio');
+    setViewportBrightness(
+      typeof savedStudio?.viewportBrightness === 'number' ? savedStudio.viewportBrightness : 1.12
+    );
+    setActiveClip(savedStudio?.activeClip || 'Idle_Breathing');
+    setActiveBvhClip(null);
+    if (Array.isArray(savedStudio?.exportAnimationIds) && savedStudio.exportAnimationIds.length > 0) {
+      setExportAnimationIds(new Set(savedStudio.exportAnimationIds));
+    } else {
+      setExportAnimationIds(
+        new Set(GAME_ANIMATION_CATALOG.filter((c) => c.defaultExport).map((c) => c.id))
+      );
+    }
 
     // Load saved morphology or derive calibrated defaults from scanned proportions
     if (full.morphology) {
@@ -236,39 +424,86 @@ export default function App() {
     setSculptHistory([]);
     setEquippedMhAssets([]);
     setMhFitReports({});
-    setAccessoryColors({});
-    setKitGarmentColors({});
-  };
 
-  const persistMorphologyNow = async (
-    pid: string,
-    sf: StyleFamily,
-    mp: MorphologyParams,
-    expr: FacialExpressionWeights,
-    deltas: SculptDeltasMap
-  ) => {
-    setSavingMorphology(true);
-    try {
-      await safeFetchJson(`/api/projects/${pid}/morphology`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          style_family: sf,
-          params: mp,
-          expressions: expr,
-          sculpt_deltas: deltas,
-        }),
-      });
-    } catch {
-      // Non-fatal auto-save retry on next edit
-    } finally {
-      setSavingMorphology(false);
+    // Jump straight into the saved 3D stage when reopening from Library or importing MD
+    if (options?.openIn3D) {
+      const targetStage =
+        typeof savedStudio?.activeStage === 'number' && savedStudio.activeStage >= 4 && savedStudio.activeStage <= 8
+          ? savedStudio.activeStage
+          : 4;
+      setInspectorOpen(false);
+      setActiveStage(targetStage);
     }
+
+    // Hydrate saved MakeHuman clothes/hair & BVH pose asynchronously so exact look returns automatically
+    const savedAssets = Array.isArray(savedStudio?.equippedMhAssets)
+      ? savedStudio.equippedMhAssets.filter((a) => Number.isInteger(Number(a?.nid)) && Number(a.nid) > 0)
+      : [];
+    const savedBvhNid =
+      typeof savedStudio?.activeBvhNid === 'number' && savedStudio.activeBvhNid > 0
+        ? savedStudio.activeBvhNid
+        : null;
+
+    if (savedAssets.length > 0 || savedBvhNid) {
+      hydratingAssetsRef.current = true;
+      setRestoringMessage(
+        savedAssets.length > 0
+          ? `Restaurando ${savedAssets.length} ${savedAssets.length === 1 ? 'peça MakeHuman salva' : 'peças MakeHuman salvas'}...`
+          : 'Restaurando pose MakeHuman salva...'
+      );
+
+      Promise.all([
+        Promise.all(
+          savedAssets.map(async (ref): Promise<EquippedMakeHumanAsset | null> => {
+            try {
+              const parsed = await fetchParsedMhCloAsset(Number(ref.nid));
+              return {
+                nid: Number(ref.nid),
+                title: ref.title || parsed.title || `Asset #${ref.nid}`,
+                slot: ((ref.slot || parsed.slot || 'accessory') as MakeHumanSlot),
+                license: ref.license || parsed.license || 'CC0',
+                thumbProxyUrl: ref.thumbUrl || `/api/makehuman-assets/thumb/${ref.nid}`,
+                tintHex: ref.tintHex || parsed.diffuseColorHex || '#FFFFFF',
+                useOriginalTexture:
+                  typeof ref.useOriginalTexture === 'boolean' ? ref.useOriginalTexture : true,
+                parsed,
+              };
+            } catch {
+              return null;
+            }
+          })
+        ),
+        savedBvhNid
+          ? fetchAndParseMakeHumanBvhPose(savedBvhNid).catch(() => null)
+          : Promise.resolve(null),
+      ])
+        .then(([hydratedList, hydratedBvh]) => {
+          if (loadSessionRef.current !== session) return;
+          skipNextAutoSaveRef.current = true;
+          const validEquipped = hydratedList.filter(
+            (x): x is EquippedMakeHumanAsset => x !== null
+          );
+          setEquippedMhAssets(validEquipped);
+          if (hydratedBvh) {
+            setActiveBvhClip(hydratedBvh);
+          }
+          hydratingAssetsRef.current = false;
+          setRestoringMessage(null);
+        })
+        .catch(() => {
+          if (loadSessionRef.current !== session) return;
+          hydratingAssetsRef.current = false;
+          setRestoringMessage(null);
+        });
+    }
+
+    refreshProjectsList();
   };
 
-  // Debounced auto-save when sliders, expressions, or clay sculpt deltas change
+  // Debounced auto-save of complete project state (morphology + clothes + colors + accessories + shader + light + animations)
   useEffect(() => {
     if (!projectState) return;
+    if (hydratingAssetsRef.current) return;
     if (skipNextAutoSaveRef.current) {
       skipNextAutoSaveRef.current = false;
       return;
@@ -276,12 +511,32 @@ export default function App() {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     const pid = projectState.project.id;
     saveTimerRef.current = window.setTimeout(() => {
-      persistMorphologyNow(pid, styleFamily, morphologyParams, facialExpressions, sculptDeltas);
-    }, 650);
+      persistFullProjectNow(pid);
+    }, 750);
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [projectState?.project.id, styleFamily, morphologyParams, facialExpressions, sculptDeltas]);
+  }, [
+    projectState?.project.id,
+    activeStage,
+    styleFamily,
+    morphologyParams,
+    facialExpressions,
+    sculptDeltas,
+    equippedMhAssets,
+    selectedKitIndex,
+    kitGarmentColors,
+    enabledAccessoryIds,
+    accessoryColors,
+    activeShaderId,
+    shaderUniforms,
+    sceneLight,
+    lightingMood,
+    viewportBrightness,
+    activeClip,
+    activeBvhClip,
+    exportAnimationIds,
+  ]);
 
   const handleApplyMorphologyPreset = (preset: MorphologyPresetRecord) => {
     setStyleFamily((preset.style_family as StyleFamily) || 'noir_graphic');
@@ -326,24 +581,86 @@ export default function App() {
     return total;
   }, [sculptDeltas]);
 
-  const handleSelectProject = async (projectId: string) => {
+  const handleSelectProject = async (projectId: string, openIn3D = false) => {
     setForceNewProject(false);
     try {
       const full = await safeFetchJson<ProjectFullState>(`/api/projects/${projectId}`);
-      applyLoadedProject(full);
+      applyLoadedProject(full, { openIn3D });
     } catch {
       // Ignore transient selection error
+    }
+  };
+
+  const handleDuplicateProject = async (projectId: string) => {
+    try {
+      const duplicated = await safeFetchJson<ProjectFullState>(
+        `/api/projects/${projectId}/duplicate`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+      );
+      applyLoadedProject(duplicated, { openIn3D: true });
+      setLibraryOpen(false);
+    } catch (err) {
+      setImportMdError(err instanceof Error ? err.message : 'Erro ao duplicar projeto.');
+    }
+  };
+
+  const handleDeleteProjectById = async (projectId: string) => {
+    try {
+      await safeFetchJson(`/api/projects/${projectId}`, { method: 'DELETE' });
+      await handleProjectDeleted(projectId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleImportMarkdownFile = async (file: File) => {
+    setImportMdError(null);
+    setImportingMd(true);
+    try {
+      const text = await file.text();
+      const parsed = parseCharacterBlueprintMarkdown(text);
+      const created = await safeFetchJson<ProjectFullState>('/api/projects/import-blueprint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: parsed.name,
+          art_style: parsed.art_style,
+          target_shader_id: parsed.target_shader_id,
+          target_engine: parsed.target_engine,
+          style_family: parsed.style_family,
+          morphology_params: parsed.morphology_params,
+          facial_expressions: parsed.facial_expressions,
+          sculpt_deltas: parsed.sculpt_deltas,
+          project_accessories: parsed.project_accessories,
+          studio_state: parsed.studio_state,
+        }),
+      });
+      setForceNewProject(false);
+      setLibraryOpen(false);
+      applyLoadedProject(created, { openIn3D: true });
+      setSavedNotice(
+        `Personagem "${parsed.name}" recriado (${parsed.summary.mhAssetCount} peças MH · ${parsed.summary.gender === 'female' ? 'Mulher' : 'Homem'}) ✓`
+      );
+      window.setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err) {
+      setImportMdError(
+        err instanceof Error ? err.message : 'Não foi possível ler a ficha Markdown (.md).'
+      );
+    } finally {
+      setImportingMd(false);
     }
   };
 
   const handleProjectDeleted = async (deletedId: string) => {
     const remaining = projects.filter((p) => p.id !== deletedId);
     setProjects(remaining);
-    if (remaining.length > 0) {
-      await handleSelectProject(remaining[0].id);
-    } else {
-      setProjectState(null);
-      setActiveStage(1);
+    if (projectState?.project.id === deletedId) {
+      if (remaining.length > 0) {
+        await handleSelectProject(remaining[0].id);
+      } else {
+        setProjectState(null);
+        setActiveStage(1);
+      }
     }
   };
 
@@ -383,27 +700,71 @@ export default function App() {
     if (!projectState) return;
     setDownloadingZip(true);
     try {
-      let glbRiggedBase64 = '';
-      let glbShowcaseBase64 = '';
-      if (viewportRef.current) {
-        const exported = await viewportRef.current.exportGlbBundle();
-        glbRiggedBase64 = exported.riggedBase64;
-        glbShowcaseBase64 = exported.showcaseBase64;
-      }
-
-      const data = await safeFetchJson<{ downloadUrl: string; zipFileName: string }>(
-        `/api/projects/${projectState.project.id}/export-zip`,
-        {
+      // Request lightweight server workspace ZIP without uploading large GLB payloads (avoids HTTP 413)
+      const [data, exportedGlbs] = await Promise.all([
+        safeFetchJson<{
+          downloadUrl: string;
+          zipFileName: string;
+          manifest?: { slug?: string };
+        }>(`/api/projects/${projectState.project.id}/export-zip`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ glbRiggedBase64, glbShowcaseBase64 }),
-        }
-      );
+          body: JSON.stringify({}),
+        }),
+        viewportRef.current
+          ? viewportRef.current.exportGlbBundle()
+          : Promise.resolve({ riggedBytes: null, showcaseBytes: null }),
+      ]);
 
+      const hasGlbs = Boolean(exportedGlbs.riggedBytes || exportedGlbs.showcaseBytes);
+      if (!hasGlbs) {
+        const a = document.createElement('a');
+        a.href = data.downloadUrl;
+        a.download = data.zipFileName;
+        a.click();
+        return;
+      }
+
+      // Fetch the base workspace ZIP and merge the live binary GLB models client-side
+      const baseRes = await fetch(data.downloadUrl, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      if (!baseRes.ok) {
+        throw new Error(`Falha ao baixar pacote base do workspace (HTTP ${baseRes.status}).`);
+      }
+
+      const baseZipBuffer = await baseRes.arrayBuffer();
+      const zip = await JSZip.loadAsync(baseZipBuffer);
+      const slug =
+        data.manifest?.slug ||
+        data.zipFileName.replace(/^charforge_workspace_/, '').replace(/\.zip$/i, '') ||
+        'character';
+      const rootFolder = `charforge_workspace_${slug}`;
+
+      if (exportedGlbs.riggedBytes) {
+        zip.file(
+          `${rootFolder}/output/godot_4_8_project/models/${slug}_rigged.glb`,
+          exportedGlbs.riggedBytes,
+          { compression: 'DEFLATE', compressionOptions: { level: 3 } }
+        );
+      }
+      if (exportedGlbs.showcaseBytes) {
+        zip.file(
+          `${rootFolder}/output/godot_4_8_project/models/${slug}_showcase_kits.glb`,
+          exportedGlbs.showcaseBytes,
+          { compression: 'DEFLATE', compressionOptions: { level: 3 } }
+        );
+      }
+
+      const mergedBlob = await zip.generateAsync({ type: 'blob' });
+      const blobUrl = URL.createObjectURL(mergedBlob);
       const a = document.createElement('a');
-      a.href = data.downloadUrl;
+      a.href = blobUrl;
       a.download = data.zipFileName;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+      await persistFullProjectNow(projectState.project.id, { markExported: true });
     } catch (err) {
       console.error('Erro ao empacotar ZIP:', err);
     } finally {
@@ -413,9 +774,10 @@ export default function App() {
 
   const handleDownloadGlb = async () => {
     if (!projectState || !viewportRef.current) return;
-    const { riggedBase64 } = await viewportRef.current.exportGlbBundle();
-    if (riggedBase64) {
-      triggerGlbDownload(riggedBase64, `${projectState.project.id}_rigged.glb`);
+    const { riggedBytes } = await viewportRef.current.exportGlbBundle();
+    if (riggedBytes) {
+      triggerGlbBytesDownload(riggedBytes, `${projectState.project.id}_rigged.glb`);
+      await persistFullProjectNow(projectState.project.id, { markExported: true });
     }
   };
 
@@ -435,11 +797,15 @@ export default function App() {
       activeShader: activeShaderPreset,
       shaderUniforms,
       sceneLight,
+      lightingMood,
+      viewportBrightness,
+      sculptDeltas,
       customBaseMesh,
       activeClip,
       activeBvhClip,
       exportAnimationIds: exportAnimationIdsArray,
     });
+    persistFullProjectNow(projectState.project.id, { markExported: true });
   };
 
   const toggleAccessory = (accId: string) => {
@@ -521,7 +887,40 @@ export default function App() {
           </button>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <input
+            ref={topMdInputRef}
+            type="file"
+            accept=".md,.markdown,.txt,.json,text/markdown,text/plain"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleImportMarkdownFile(file);
+              e.currentTarget.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={importingMd}
+            onClick={() => topMdInputRef.current?.click()}
+            title="Recriar personagem completo a partir de uma ficha .md exportada"
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-500/15 border border-emerald-500/40 hover:bg-emerald-500/25 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            <span>{importingMd ? 'Recriando...' : 'Importar .MD'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setImportMdError(null);
+              refreshProjectsList();
+              setLibraryOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-[#12161D] border border-slate-700 hover:border-amber-500/60 hover:text-amber-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+            <span>Biblioteca ({projects.length})</span>
+          </button>
           <button
             type="button"
             onClick={() => setAgentModalOpen(true)}
@@ -565,13 +964,14 @@ export default function App() {
               <span className="text-slate-500 hidden sm:inline">Projeto:</span>
               <select
                 value={projectState?.project.id || ''}
-                onChange={(e) => handleSelectProject(e.target.value)}
+                onChange={(e) => handleSelectProject(e.target.value, true)}
                 aria-label="Selecionar projeto ativo"
                 className="px-2.5 py-1.5 rounded-md bg-[#12161D] border border-slate-800 text-slate-200 text-xs max-w-[200px] truncate focus:outline-none focus:border-amber-500"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
+                    {p.equipped_mh_count > 0 ? ` (${p.equipped_mh_count} peças)` : ''}
                   </option>
                 ))}
               </select>
@@ -600,6 +1000,35 @@ export default function App() {
         </div>
       </div>
 
+      {/* Status banner when restoring MakeHuman assets or importing MD */}
+      {(restoringMessage || savedNotice || importMdError) && (
+        <div className="px-6 pt-3 max-w-[1600px] w-full mx-auto">
+          {restoringMessage && (
+            <div className="px-3.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>{restoringMessage}</span>
+            </div>
+          )}
+          {savedNotice && !restoringMessage && (
+            <div className="px-3.5 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+              {savedNotice}
+            </div>
+          )}
+          {importMdError && !libraryOpen && (
+            <div className="px-3.5 py-2 rounded-lg bg-red-950/60 border border-red-800/80 text-xs text-red-200 flex items-center justify-between gap-2">
+              <span>{importMdError}</span>
+              <button
+                type="button"
+                onClick={() => setImportMdError(null)}
+                className="text-red-300 hover:text-white cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Studio Workspace */}
       <main className="flex-1 p-6 max-w-[1600px] w-full mx-auto flex flex-col gap-6">
         {inspectorOpen ? (
@@ -607,11 +1036,19 @@ export default function App() {
         ) : activeStage === 1 ? (
           <SheetUploader
             projectState={projectState}
+            projectCount={projects.length}
+            importingMd={importingMd}
             forceNewMode={forceNewProject}
             onClearForceNew={() => setForceNewProject(false)}
-            onProjectLoaded={applyLoadedProject}
+            onProjectLoaded={(state) => applyLoadedProject(state)}
             onProjectDeleted={handleProjectDeleted}
             onAdvanceStage={setActiveStage}
+            onOpenLibrary={() => {
+              setImportMdError(null);
+              refreshProjectsList();
+              setLibraryOpen(true);
+            }}
+            onImportMarkdownFile={handleImportMarkdownFile}
           />
         ) : activeStage === 2 ? (
           <ScanInspector projectState={projectState} onAdvanceStage={setActiveStage} />
@@ -758,6 +1195,22 @@ export default function App() {
                     title="Resetar Câmera"
                   >
                     <RotateCcw className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingMorphology}
+                    onClick={() =>
+                      persistFullProjectNow(projectState.project.id, {
+                        markConcluded: true,
+                        showToast: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/50 text-xs font-medium text-amber-200 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                    title="Salvar estado completo do personagem na Biblioteca de Projetos (medidas, roupas, cores, acessórios, shader e animações)"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingMorphology ? 'Salvando...' : 'Salvar'}</span>
                   </button>
 
                   <button
@@ -1026,13 +1479,10 @@ export default function App() {
               onUndoSculpt={handleUndoSculpt}
               onResetSculpt={handleResetSculpt}
               onSaveNow={() =>
-                persistMorphologyNow(
-                  projectState.project.id,
-                  styleFamily,
-                  morphologyParams,
-                  facialExpressions,
-                  sculptDeltas
-                )
+                persistFullProjectNow(projectState.project.id, {
+                  markConcluded: true,
+                  showToast: true,
+                })
               }
               onFocusFace={() => viewportRef.current?.focusFace()}
               onFocusBody={() => viewportRef.current?.focusFullBody()}
@@ -1067,15 +1517,27 @@ export default function App() {
         ) : (
           <div className="p-8 rounded-xl bg-[#12161D] border border-slate-800 text-center">
             <p className="text-sm text-slate-300">
-              Carregue uma folha de referência ou o projeto demo na Etapa 1 para iniciar o pipeline 3D.
+              Carregue uma folha de referência, abra um personagem salvo na Biblioteca ou importe uma ficha <code className="text-amber-300">.md</code>.
             </p>
-            <button
-              type="button"
-              onClick={() => setActiveStage(1)}
-              className="mt-4 px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm cursor-pointer"
-            >
-              Ir para Etapa 1
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveStage(1)}
+                className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm cursor-pointer"
+              >
+                Ir para Etapa 1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  refreshProjectsList();
+                  setLibraryOpen(true);
+                }}
+                className="px-4 py-2 rounded-lg bg-[#0E1117] border border-slate-700 text-slate-200 text-sm cursor-pointer"
+              >
+                Abrir Biblioteca ({projects.length})
+              </button>
+            </div>
           </div>
         )}
       </main>
@@ -1086,6 +1548,24 @@ export default function App() {
         projectId={projectState?.project.id || null}
         onDownloadZip={handleDownloadZip}
         downloading={downloadingZip}
+      />
+
+      <ProjectLibraryModal
+        open={libraryOpen}
+        projects={projects}
+        activeProjectId={projectState?.project.id || null}
+        importingMd={importingMd}
+        importError={importMdError}
+        onClose={() => setLibraryOpen(false)}
+        onOpenProject={(pid, openIn3D) => handleSelectProject(pid, openIn3D)}
+        onDuplicateProject={handleDuplicateProject}
+        onDeleteProject={handleDeleteProjectById}
+        onImportMarkdownFile={handleImportMarkdownFile}
+        onCreateNewProject={() => {
+          setInspectorOpen(false);
+          setForceNewProject(true);
+          setActiveStage(1);
+        }}
       />
     </div>
   );

@@ -25,7 +25,7 @@ import {
   updateStyledMaterialUniforms,
   type ViewportLightingConfig,
 } from '../three/ShadersGLSL';
-import { bakeAnimationsToThreeClips, exportObjectToGlbBase64 } from '../three/GlbExportHelper';
+import { bakeAnimationsToThreeClips, exportObjectToGlbBytes } from '../three/GlbExportHelper';
 import { applyClaySculptStroke, cloneSculptDeltas } from '../three/SculptEngine';
 import { getCachedMakeHumanAssets, loadMakeHumanAssets } from '../three/MakeHumanLoader';
 import {
@@ -87,7 +87,7 @@ function buildViewportLightingConfig(
 }
 
 export interface Viewport3DHandle {
-  exportGlbBundle: () => Promise<{ riggedBase64: string; showcaseBase64: string }>;
+  exportGlbBundle: () => Promise<{ riggedBytes: Uint8Array | null; showcaseBytes: Uint8Array | null }>;
   resetCamera: () => void;
   focusFace: () => void;
   focusFullBody: () => void;
@@ -264,7 +264,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   useImperativeHandle(ref, () => ({
     async exportGlbBundle() {
       const target = subjectRootRef.current;
-      if (!target) return { riggedBase64: '', showcaseBase64: '' };
+      if (!target) return { riggedBytes: null, showcaseBytes: null };
 
       // Temporarily detach test preview props & hide distortion alert wireframes so exported Godot GLB stays 100% clean
       for (const entry of rigsRef.current) {
@@ -276,30 +276,35 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
       const firstEntry = rigsRef.current[0];
       const st = animStateRef.current;
-      const bakedClips = firstEntry
-        ? bakeAnimationsToThreeClips(
-            firstEntry.rig,
-            firstEntry.baseHipY,
-            st.exportAnimationIds,
-            st.activeBvhClip,
-            24
-          )
-        : [];
+      try {
+        const bakedClips = firstEntry
+          ? bakeAnimationsToThreeClips(
+              firstEntry.rig,
+              firstEntry.baseHipY,
+              st.exportAnimationIds,
+              st.activeBvhClip,
+              24
+            )
+          : [];
 
-      const showcaseBase64 = await exportObjectToGlbBase64(target, bakedClips);
-      const firstRigRoot = firstEntry?.rig.rootGroup || target;
-      const riggedBase64 = await exportObjectToGlbBase64(firstRigRoot, bakedClips);
+        const firstRigRoot = firstEntry?.rig.rootGroup || target;
+        const riggedBytes = await exportObjectToGlbBytes(firstRigRoot, bakedClips);
+        const showcaseBytes =
+          rigsRef.current.length > 1
+            ? await exportObjectToGlbBytes(target, bakedClips)
+            : riggedBytes;
 
-      // Restore test preview props & alert overlay visibility in live viewport
-      const activeProp = st.activeBvhClip ? 'none' : getAnimationMeta(st.activeClip).prop;
-      for (const entry of rigsRef.current) {
-        syncPreviewPropOnRig(entry.rig.bonesMap, activeProp, st.showPreviewProps);
-        for (const am of entry.rig.distortionAlertMeshes || []) {
-          am.visible = showDistortionOverlayRef.current;
+        return { riggedBytes, showcaseBytes };
+      } finally {
+        // Restore test preview props & alert overlay visibility in live viewport
+        const activeProp = st.activeBvhClip ? 'none' : getAnimationMeta(st.activeClip).prop;
+        for (const entry of rigsRef.current) {
+          syncPreviewPropOnRig(entry.rig.bonesMap, activeProp, st.showPreviewProps);
+          for (const am of entry.rig.distortionAlertMeshes || []) {
+            am.visible = showDistortionOverlayRef.current;
+          }
         }
       }
-
-      return { riggedBase64, showcaseBase64 };
     },
     resetCamera() {
       const cam = cameraRef.current;

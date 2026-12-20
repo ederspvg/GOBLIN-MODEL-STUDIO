@@ -169,7 +169,7 @@ async function startServer() {
   });
 
   app.get('/api/projects', (_req, res) => {
-    res.json(Repository.listProjects());
+    res.json(Repository.listProjectsWithSummary());
   });
 
   app.post('/api/projects', (req, res) => {
@@ -186,6 +186,164 @@ async function startServer() {
     };
     Repository.createProject(project);
     res.json(Repository.getProjectFullState(project.id));
+  });
+
+  app.post('/api/projects/import-blueprint', (req, res) => {
+    try {
+      const body = req.body || {};
+      const now = new Date().toISOString();
+      const projectId = `proj_${Date.now()}`;
+      const rawName = String(body.name || 'Personagem Importado (MD)').trim().slice(0, 80);
+      const validArtStyles = new Set([
+        'realistic',
+        'eastern_anime',
+        'western_cartoon',
+        'noir_comic',
+        'chibi_stylized',
+      ]);
+      const artStyle = validArtStyles.has(String(body.art_style || ''))
+        ? String(body.art_style)
+        : 'noir_comic';
+      const shaderId = String(body.target_shader_id || 'noir_wolf_among_us');
+      const targetEngine = String(body.target_engine || 'godot_4_8').slice(0, 40);
+
+      const project: ProjectRecord = {
+        id: projectId,
+        name: rawName || 'Personagem Importado (MD)',
+        art_style: artStyle as ProjectRecord['art_style'],
+        target_shader_id: shaderId as ProjectRecord['target_shader_id'],
+        target_engine: targetEngine,
+        created_at: now,
+      };
+      Repository.createProject(project);
+
+      const validFamilies = new Set(['noir_graphic', 'realistic', 'cartoon_stylized', 'anime']);
+      const styleFamily = (
+        validFamilies.has(String(body.style_family || ''))
+          ? String(body.style_family)
+          : 'noir_graphic'
+      ) as StyleFamily;
+      const params = clampMorphologyParams(body.morphology_params || {});
+      const expressions = {
+        ...DEFAULT_FACIAL_EXPRESSIONS,
+        ...(body.facial_expressions && typeof body.facial_expressions === 'object'
+          ? body.facial_expressions
+          : {}),
+      };
+      const sculptDeltas =
+        body.sculpt_deltas && typeof body.sculpt_deltas === 'object' ? body.sculpt_deltas : {};
+
+      Repository.upsertProjectMorphology({
+        project_id: projectId,
+        style_family: styleFamily,
+        params_json: JSON.stringify(params),
+        expressions_json: JSON.stringify(expressions),
+        sculpt_deltas_json: JSON.stringify(sculptDeltas),
+        updated_at: now,
+      });
+
+      const validAccCategories = new Set([
+        'headgear',
+        'eyewear',
+        'weapon',
+        'bag',
+        'cape',
+        'jewelry',
+        'holster',
+      ]);
+      const incomingAccessories = Array.isArray(body.project_accessories)
+        ? body.project_accessories
+        : [];
+      const enabledAccessoryIds: string[] = [];
+      const accessoryColors: Record<string, { primary?: string; secondary?: string }> = {};
+      const accessoryRecords: AccessoryRecord[] = [];
+
+      incomingAccessories.slice(0, 32).forEach((acc: Record<string, unknown>, idx: number) => {
+        const name = String(acc?.name || `Acessório ${idx + 1}`).trim().slice(0, 80);
+        if (!name) return;
+        const accId = `acc_${projectId}_${idx}`;
+        const rawCat = String(acc?.category || 'weapon');
+        const category = (
+          validAccCategories.has(rawCat) ? rawCat : 'weapon'
+        ) as AccessoryRecord['category'];
+        const attachBone = String(acc?.attach_bone || 'RightHand').trim().slice(0, 48) || 'RightHand';
+        const primaryHex = typeof acc?.primary_hex === 'string' ? acc.primary_hex : '#D4A359';
+        const secondaryHex = typeof acc?.secondary_hex === 'string' ? acc.secondary_hex : '#475569';
+        const meshUrl = typeof acc?.mesh_url === 'string' && acc.mesh_url.trim() ? acc.mesh_url.trim() : undefined;
+
+        accessoryRecords.push({
+          id: accId,
+          project_id: projectId,
+          name,
+          category,
+          attach_bone: attachBone,
+          offset_transform_json: JSON.stringify({
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          }),
+          views_3_bounds_json: JSON.stringify({
+            front: { width: 0.14, height: 0.2, offsetX: 0, offsetY: 0 },
+            side: { depth: 0.14, height: 0.2, offsetZ: 0, offsetY: 0 },
+            back: { width: 0.14, height: 0.2, detailNotes: 'Importado via ficha MD' },
+          }),
+          mesh_config_json: JSON.stringify({
+            primary_hex: primaryHex,
+            secondary_hex: secondaryHex,
+            ...(meshUrl ? { mesh_url: meshUrl } : {}),
+          }),
+        });
+
+        if (acc?.enabled !== false) {
+          enabledAccessoryIds.push(accId);
+        }
+        accessoryColors[accId] = { primary: primaryHex, secondary: secondaryHex };
+      });
+
+      if (accessoryRecords.length > 0) {
+        Repository.replaceAccessories(projectId, accessoryRecords);
+      }
+
+      Repository.replaceRigAnimations(projectId, buildDefaultRigAnimations(projectId));
+
+      const rawStudio = body.studio_state && typeof body.studio_state === 'object' ? body.studio_state : {};
+      const studioStatePayload = {
+        activeStage: 4,
+        equippedMhAssets: Array.isArray(rawStudio.equippedMhAssets) ? rawStudio.equippedMhAssets : [],
+        selectedKitIndex: Number.isFinite(Number(rawStudio.selectedKitIndex))
+          ? Math.max(0, Math.floor(Number(rawStudio.selectedKitIndex)))
+          : 0,
+        kitGarmentColors:
+          rawStudio.kitGarmentColors && typeof rawStudio.kitGarmentColors === 'object'
+            ? rawStudio.kitGarmentColors
+            : {},
+        enabledAccessoryIds,
+        accessoryColors,
+        shaderUniforms: rawStudio.shaderUniforms || undefined,
+        sceneLight: rawStudio.sceneLight || undefined,
+        lightingMood: rawStudio.lightingMood || 'studio',
+        viewportBrightness:
+          typeof rawStudio.viewportBrightness === 'number' ? rawStudio.viewportBrightness : 1.12,
+        activeClip: rawStudio.activeClip || 'Idle_Breathing',
+        activeBvhNid: rawStudio.activeBvhNid ?? null,
+        activeBvhName: rawStudio.activeBvhName ?? null,
+        exportAnimationIds: Array.isArray(rawStudio.exportAnimationIds)
+          ? rawStudio.exportAnimationIds
+          : undefined,
+        lastExportedAt: rawStudio.lastExportedAt ?? null,
+        concludedAt: now,
+      };
+
+      Repository.upsertProjectStudioState({
+        project_id: projectId,
+        state_json: JSON.stringify(studioStatePayload),
+        updated_at: now,
+      });
+
+      res.json(Repository.getProjectFullState(projectId));
+    } catch (err: unknown) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post('/api/projects/demo', async (_req, res) => {
@@ -221,6 +379,16 @@ async function startServer() {
     res.json(Repository.getProjectFullState(req.params.id));
   });
 
+  app.post('/api/projects/:id/duplicate', (req, res) => {
+    const customName = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
+    const duplicated = Repository.duplicateProject(req.params.id, customName);
+    if (!duplicated) {
+      res.status(404).json({ error: 'Projeto não encontrado.' });
+      return;
+    }
+    res.json(duplicated);
+  });
+
   app.delete('/api/projects/:id', (req, res) => {
     const existing = Repository.getProject(req.params.id);
     if (!existing) {
@@ -228,7 +396,46 @@ async function startServer() {
       return;
     }
     Repository.deleteProject(req.params.id);
-    res.json({ ok: true, projects: Repository.listProjects() });
+    res.json({ ok: true, projects: Repository.listProjectsWithSummary() });
+  });
+
+  app.put('/api/projects/:id/studio-state', (req, res) => {
+    const existing = Repository.getProject(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Projeto não encontrado.' });
+      return;
+    }
+    const now = new Date().toISOString();
+    const state = req.body?.state && typeof req.body.state === 'object' ? req.body.state : {};
+    if (typeof req.body?.target_shader_id === 'string' && req.body.target_shader_id.trim()) {
+      Repository.updateProjectShader(req.params.id, req.body.target_shader_id.trim());
+    }
+    if (req.body?.morphology && typeof req.body.morphology === 'object') {
+      const m = req.body.morphology;
+      const sf = String(m.style_family || 'noir_graphic') as StyleFamily;
+      const mp = clampMorphologyParams(m.params || {});
+      const expr = m.expressions || DEFAULT_FACIAL_EXPRESSIONS;
+      const deltas = m.sculpt_deltas && typeof m.sculpt_deltas === 'object' ? m.sculpt_deltas : {};
+      Repository.upsertProjectMorphology({
+        project_id: req.params.id,
+        style_family: sf,
+        params_json: JSON.stringify(mp),
+        expressions_json: JSON.stringify(expr),
+        sculpt_deltas_json: JSON.stringify(deltas),
+        updated_at: now,
+      });
+    }
+
+    Repository.upsertProjectStudioState({
+      project_id: req.params.id,
+      state_json: JSON.stringify(state),
+      updated_at: now,
+    });
+    res.json({
+      ok: true,
+      updated_at: now,
+      projects: Repository.listProjectsWithSummary(),
+    });
   });
 
   app.patch('/api/projects/:id/shader', (req, res) => {

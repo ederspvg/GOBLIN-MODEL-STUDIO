@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Upload,
   Plus,
@@ -9,17 +9,23 @@ import {
   X,
   FolderPlus,
   FolderOpen,
+  FileUp,
+  Library,
 } from 'lucide-react';
 import type { ProjectFullState } from '../types/character';
 import { compressImageFile, safeFetchJson } from '../utils/safeFetchJson';
 
 interface SheetUploaderProps {
   projectState: ProjectFullState | null;
+  projectCount?: number;
+  importingMd?: boolean;
   forceNewMode?: boolean;
   onClearForceNew?: () => void;
   onProjectLoaded: (state: ProjectFullState) => void;
   onProjectDeleted: (deletedId: string) => void;
   onAdvanceStage: (stage: number) => void;
+  onOpenLibrary?: () => void;
+  onImportMarkdownFile?: (file: File) => void;
 }
 
 function useObjectUrl(file: File | null): string | null {
@@ -34,12 +40,17 @@ function useObjectUrl(file: File | null): string | null {
 
 export function SheetUploader({
   projectState,
+  projectCount = 0,
+  importingMd = false,
   forceNewMode = false,
   onClearForceNew,
   onProjectLoaded,
   onProjectDeleted,
   onAdvanceStage,
+  onOpenLibrary,
+  onImportMarkdownFile,
 }: SheetUploaderProps) {
+  const mdInputRef = useRef<HTMLInputElement | null>(null);
   const [mode, setMode] = useState<'active' | 'new'>(projectState ? 'active' : 'new');
   const [newProjectName, setNewProjectName] = useState('');
   const [editingName, setEditingName] = useState(false);
@@ -202,37 +213,73 @@ export function SheetUploader({
           </p>
         </div>
 
-        {projectState && (
-          <div className="inline-flex items-center p-1 rounded-lg bg-[#12161D] border border-slate-800 self-start md:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto shrink-0">
+          {onImportMarkdownFile && (
+            <>
+              <input
+                ref={mdInputRef}
+                type="file"
+                accept=".md,.markdown,.txt,.json,text/markdown,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onImportMarkdownFile(file);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <button
+                type="button"
+                disabled={importingMd}
+                onClick={() => mdInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/50 text-emerald-200 hover:bg-emerald-500/25 text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                <span>{importingMd ? 'Recriando...' : 'Recriar de Ficha (.md)'}</span>
+              </button>
+            </>
+          )}
+          {onOpenLibrary && projectCount > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setMode('active');
-                onClearForceNew?.();
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                mode === 'active'
-                  ? 'bg-slate-800 text-slate-100'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
+              onClick={onOpenLibrary}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#12161D] border border-slate-700 hover:border-amber-500/60 text-slate-200 hover:text-amber-200 text-xs font-medium whitespace-nowrap cursor-pointer"
             >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>Projeto atual</span>
+              <Library className="w-3.5 h-3.5 text-amber-400" />
+              <span>Biblioteca ({projectCount})</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('new')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                mode === 'new'
-                  ? 'bg-amber-500 text-slate-950 font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <FolderPlus className="w-3.5 h-3.5" />
-              <span>Novo projeto</span>
-            </button>
-          </div>
-        )}
+          )}
+          {projectState && (
+            <div className="inline-flex items-center p-1 rounded-lg bg-[#12161D] border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('active');
+                  onClearForceNew?.();
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  mode === 'active'
+                    ? 'bg-slate-800 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Projeto atual</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('new')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  mode === 'new'
+                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Novo projeto</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {error && (

@@ -146,7 +146,7 @@ export async function safeFetchJson<T = any>(
       }
       if (res.status === 413) {
         throw new Error(
-          'As imagens enviadas são grandes demais. Tente arquivos menores ou envie menos folhas por vez.'
+          'Os dados enviados são grandes demais para o servidor (HTTP 413). Tente arquivos menores ou reduza a quantidade por envio.'
         );
       }
       if (res.status === 502 || res.status === 503 || res.status === 504) {

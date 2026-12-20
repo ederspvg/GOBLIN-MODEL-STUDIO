@@ -48,6 +48,9 @@ export interface CharacterMarkdownExportInput {
   activeShader: ShaderPresetRecord;
   shaderUniforms: ShaderUniformsConfig;
   sceneLight: SceneLightSettings;
+  lightingMood?: 'studio' | 'clay' | 'noir_night';
+  viewportBrightness?: number;
+  sculptDeltas?: Record<string, Record<string, [number, number, number]>>;
   customBaseMesh: UploadedBaseMeshAsset | null;
   activeClip: AnimationClipName;
   activeBvhClip: ParsedBvhClip | null;
@@ -867,6 +870,14 @@ export function buildCharacterBlueprintMarkdown(input: CharacterMarkdownExportIn
       shader_path: 'res://shaders/uuh_noir_toon.gdshader',
       outline_shader_path: 'res://shaders/uuh_noir_outline.gdshader',
       uniforms: deriveGodotNoirUniforms(shaderUniforms),
+      studio_uniforms: shaderUniforms,
+    },
+    studio_extras: {
+      selected_kit_index: selectedKitIndex,
+      kit_garment_colors: kitGarmentColors,
+      lighting_mood: input.lightingMood || 'studio',
+      viewport_brightness: input.viewportBrightness ?? 1.12,
+      sculpt_deltas: input.sculptDeltas || {},
     },
     scene_light: sceneLight,
     animations: {

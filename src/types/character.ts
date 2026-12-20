@@ -427,11 +427,63 @@ export interface ProjectMorphologyRecord {
   updated_at: string;
 }
 
+export interface SavedMakeHumanAssetRef {
+  nid: number;
+  title: string;
+  slot: string;
+  license: string;
+  tintHex: string;
+  useOriginalTexture: boolean;
+  thumbUrl?: string;
+}
+
+export interface ProjectStudioState {
+  activeStage?: number;
+  equippedMhAssets: SavedMakeHumanAssetRef[];
+  selectedKitIndex: number;
+  kitGarmentColors: Record<string, { primary?: string; secondary?: string }>;
+  enabledAccessoryIds: string[];
+  accessoryColors: Record<string, { primary?: string; secondary?: string }>;
+  shaderUniforms?: ShaderUniformsConfig;
+  sceneLight?: SceneLightSettings;
+  lightingMood?: 'studio' | 'clay' | 'noir_night';
+  viewportBrightness?: number;
+  activeClip?: AnimationClipName;
+  activeBvhNid?: number | null;
+  activeBvhName?: string | null;
+  exportAnimationIds?: AnimationClipName[];
+  lastExportedAt?: string | null;
+  concludedAt?: string | null;
+}
+
+export interface ProjectStudioStateRecord {
+  project_id: string;
+  state_json: string;
+  updated_at: string;
+}
+
+export interface ProjectLibrarySummary extends ProjectRecord {
+  gender: CharacterGender | null;
+  style_family: StyleFamily | null;
+  height_m: number | null;
+  equipped_mh_count: number;
+  equipped_mh_names: string[];
+  accessories_count: number;
+  sheets_count: number;
+  exports_count: number;
+  first_sheet_path: string | null;
+  last_saved_at: string | null;
+  last_exported_at: string | null;
+  concluded_at: string | null;
+  has_saved_studio_state: boolean;
+}
+
 export interface ProjectFullState {
   project: ProjectRecord;
   sheets: SourceSheetRecord[];
   proportions: ScanProportionsRecord | null;
   morphology: ProjectMorphologyRecord | null;
+  studioState: ProjectStudioStateRecord | null;
   textures: GeneratedTextureRecord[];
   outfitKits: OutfitKitRecord[];
   accessories: AccessoryRecord[];

@@ -6,12 +6,16 @@ import type {
   MorphologyPresetRecord,
   OutfitKitRecord,
   ProjectFullState,
+  ProjectLibrarySummary,
   ProjectMorphologyRecord,
   ProjectRecord,
+  ProjectStudioState,
+  ProjectStudioStateRecord,
   RigAnimationRecord,
   ScanProportionsRecord,
   ShaderPresetRecord,
   SourceSheetRecord,
+  StyleFamily,
   TexturePresetRecord,
 } from '../../src/types/character.ts';
 
@@ -43,6 +47,91 @@ function execute(sql: string, params: (string | number | null)[] = []): void {
 export const Repository = {
   listProjects(): ProjectRecord[] {
     return queryAll<ProjectRecord>('SELECT * FROM projects ORDER BY created_at DESC');
+  },
+
+  listProjectsWithSummary(): ProjectLibrarySummary[] {
+    const projects = this.listProjects();
+    return projects.map((project) => {
+      const morph = this.getProjectMorphology(project.id);
+      const studioRec = this.getProjectStudioState(project.id);
+      const sheets = queryAll<{ file_path: string }>(
+        'SELECT file_path FROM source_sheets WHERE project_id = ? ORDER BY sheet_type ASC, kit_index ASC',
+        [project.id]
+      );
+      const accCountRow = queryOne<{ cnt: number }>(
+        'SELECT COUNT(*) as cnt FROM accessories WHERE project_id = ?',
+        [project.id]
+      );
+      const exportRows = queryAll<{ created_at: string }>(
+        'SELECT created_at FROM export_bundles WHERE project_id = ? ORDER BY created_at DESC',
+        [project.id]
+      );
+
+      let gender: ProjectLibrarySummary['gender'] = null;
+      let heightM: number | null = null;
+      if (morph?.params_json) {
+        try {
+          const parsed = JSON.parse(morph.params_json) as Record<string, unknown>;
+          if (parsed.gender === 'male' || parsed.gender === 'female') {
+            gender = parsed.gender;
+          } else if (typeof parsed.bust_volume === 'number') {
+            gender = parsed.bust_volume >= 0.36 ? 'female' : 'male';
+          }
+          if (typeof parsed.height_m === 'number' && Number.isFinite(parsed.height_m)) {
+            heightM = parsed.height_m;
+          }
+        } catch {
+          // ignore malformed json
+        }
+      }
+
+      let equippedCount = 0;
+      let equippedNames: string[] = [];
+      let lastExportedAt: string | null = exportRows[0]?.created_at ?? null;
+      let concludedAt: string | null = null;
+      if (studioRec?.state_json) {
+        try {
+          const st = JSON.parse(studioRec.state_json) as Partial<ProjectStudioState>;
+          if (Array.isArray(st.equippedMhAssets)) {
+            equippedCount = st.equippedMhAssets.length;
+            equippedNames = st.equippedMhAssets
+              .map((a) => String(a?.title || '').trim())
+              .filter(Boolean)
+              .slice(0, 6);
+          }
+          if (st.lastExportedAt && (!lastExportedAt || st.lastExportedAt > lastExportedAt)) {
+            lastExportedAt = st.lastExportedAt;
+          }
+          if (st.concludedAt) {
+            concludedAt = st.concludedAt;
+          }
+        } catch {
+          // ignore malformed json
+        }
+      }
+
+      const timestamps = [project.created_at, morph?.updated_at, studioRec?.updated_at, lastExportedAt]
+        .filter((t): t is string => Boolean(t))
+        .sort();
+      const lastSavedAt = timestamps.length > 0 ? timestamps[timestamps.length - 1] : project.created_at;
+
+      return {
+        ...project,
+        gender,
+        style_family: (morph?.style_family as StyleFamily) || null,
+        height_m: heightM,
+        equipped_mh_count: equippedCount,
+        equipped_mh_names: equippedNames,
+        accessories_count: Number(accCountRow?.cnt || 0),
+        sheets_count: sheets.length,
+        exports_count: exportRows.length,
+        first_sheet_path: sheets[0]?.file_path || null,
+        last_saved_at: lastSavedAt,
+        last_exported_at: lastExportedAt,
+        concluded_at: concludedAt,
+        has_saved_studio_state: Boolean(studioRec),
+      };
+    });
   },
 
   getProject(id: string): ProjectRecord | null {
@@ -295,6 +384,121 @@ export const Repository = {
     return record;
   },
 
+  getProjectStudioState(projectId: string): ProjectStudioStateRecord | null {
+    return queryOne<ProjectStudioStateRecord>(
+      'SELECT * FROM project_studio_state WHERE project_id = ? LIMIT 1',
+      [projectId]
+    );
+  },
+
+  upsertProjectStudioState(record: ProjectStudioStateRecord): ProjectStudioStateRecord {
+    execute(
+      `INSERT OR REPLACE INTO project_studio_state (project_id, state_json, updated_at)
+       VALUES (?, ?, ?)`,
+      [record.project_id, record.state_json, record.updated_at]
+    );
+    return record;
+  },
+
+  duplicateProject(sourceProjectId: string, customName?: string): ProjectFullState | null {
+    const src = this.getProjectFullState(sourceProjectId);
+    if (!src) return null;
+
+    const now = new Date().toISOString();
+    const newId = `proj_${Date.now()}`;
+    const newName = (customName || `${src.project.name} (Cópia)`).trim().slice(0, 80);
+
+    this.createProject({
+      ...src.project,
+      id: newId,
+      name: newName,
+      created_at: now,
+    });
+
+    const sheetIdMap = new Map<string, string>();
+    src.sheets.forEach((s, idx) => {
+      const nid = `sheet_${newId}_${idx}`;
+      sheetIdMap.set(s.id, nid);
+      this.upsertSourceSheet({ ...s, id: nid, project_id: newId });
+    });
+
+    if (src.proportions) {
+      this.upsertScanProportions({
+        ...src.proportions,
+        id: `prop_${newId}`,
+        project_id: newId,
+      });
+    }
+
+    if (src.morphology) {
+      this.upsertProjectMorphology({
+        ...src.morphology,
+        project_id: newId,
+        updated_at: now,
+      });
+    }
+
+    src.outfitKits.forEach((k, idx) => {
+      this.upsertOutfitKit({
+        ...k,
+        id: `kit_${newId}_${idx}`,
+        project_id: newId,
+        sheet_id: sheetIdMap.get(k.sheet_id) || k.sheet_id,
+      });
+    });
+
+    const accIdMap = new Map<string, string>();
+    const newAccessories = src.accessories.map((a, idx) => {
+      const nid = `acc_${newId}_${idx}`;
+      accIdMap.set(a.id, nid);
+      return { ...a, id: nid, project_id: newId };
+    });
+    if (newAccessories.length > 0) {
+      this.replaceAccessories(newId, newAccessories);
+    }
+
+    if (src.animations.length > 0) {
+      this.replaceRigAnimations(
+        newId,
+        src.animations.map((an, idx) => ({
+          ...an,
+          id: `anim_${newId}_${idx}`,
+          project_id: newId,
+        }))
+      );
+    }
+
+    if (src.studioState) {
+      try {
+        const parsed = JSON.parse(src.studioState.state_json) as ProjectStudioState;
+        const remappedEnabled = (parsed.enabledAccessoryIds || []).map((id) => accIdMap.get(id) || id);
+        const remappedAccColors: Record<string, { primary?: string; secondary?: string }> = {};
+        for (const [k, v] of Object.entries(parsed.accessoryColors || {})) {
+          remappedAccColors[accIdMap.get(k) || k] = v;
+        }
+        this.upsertProjectStudioState({
+          project_id: newId,
+          state_json: JSON.stringify({
+            ...parsed,
+            enabledAccessoryIds: remappedEnabled,
+            accessoryColors: remappedAccColors,
+            lastExportedAt: null,
+            concludedAt: null,
+          }),
+          updated_at: now,
+        });
+      } catch {
+        this.upsertProjectStudioState({
+          project_id: newId,
+          state_json: src.studioState.state_json,
+          updated_at: now,
+        });
+      }
+    }
+
+    return this.getProjectFullState(newId);
+  },
+
   getProjectFullState(projectId: string): ProjectFullState | null {
     const project = this.getProject(projectId);
     if (!project) return null;
@@ -308,6 +512,7 @@ export const Repository = {
       [projectId]
     );
     const morphology = this.getProjectMorphology(projectId);
+    const studioState = this.getProjectStudioState(projectId);
     const textures = queryAll<GeneratedTextureRecord>(
       'SELECT * FROM generated_textures WHERE project_id = ?',
       [projectId]
@@ -334,6 +539,7 @@ export const Repository = {
       sheets,
       proportions,
       morphology,
+      studioState,
       textures,
       outfitKits,
       accessories,
