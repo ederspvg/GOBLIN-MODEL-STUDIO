@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Download, Box, Terminal, FileCode2, FileText } from 'lucide-react';
+import { Download, Box, Terminal, FileCode2, FileText, Scissors } from 'lucide-react';
 import type { ProjectFullState, ShaderPresetRecord, ShaderUniformsConfig } from '../types/character';
+import type { GodotGlbExportStats } from '../three/GlbExportHelper';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { buildGodotNoirToonShader } from '../utils/godotNoirShader';
 
@@ -12,6 +13,11 @@ interface GodotExporterPanelProps {
   onDownloadGlb: () => Promise<void>;
   onDownloadMarkdown: () => void;
   downloadingZip: boolean;
+  downloadingGlb?: boolean;
+  decimateGlbForGodot: boolean;
+  onToggleDecimateGlbForGodot: (enabled: boolean) => void;
+  lastGlbStats?: GodotGlbExportStats | null;
+  exportError?: string | null;
 }
 
 export function GodotExporterPanel({
@@ -22,6 +28,11 @@ export function GodotExporterPanel({
   onDownloadGlb,
   onDownloadMarkdown,
   downloadingZip,
+  downloadingGlb = false,
+  decimateGlbForGodot,
+  onToggleDecimateGlbForGodot,
+  lastGlbStats = null,
+  exportError = null,
 }: GodotExporterPanelProps) {
   const [blenderResult, setBlenderResult] = useState<string | null>(null);
   const [runningBlender, setRunningBlender] = useState(false);
@@ -62,7 +73,7 @@ export function GodotExporterPanel({
             08. Exportação Godot 4.8 & Workspace Local do Agente
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Gere o modelo `.glb` imediato pelo navegador, salve a ficha `.md` verificável (MPFB2 + SHA-256 + GDShader) ou baixe o `.zip` completo.
+            GLB pronto para Godot 4.8 com 1 esqueleto compartilhado, cores PBR bakeadas, sobrancelhas, 21 clips corporais + 5 clips faciais e repouso sério noir.
           </p>
         </div>
 
@@ -79,10 +90,11 @@ export function GodotExporterPanel({
           <button
             type="button"
             onClick={onDownloadGlb}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium border border-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+            disabled={downloadingGlb}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium border border-slate-700 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <Box className="w-4 h-4 text-sky-400" />
-            <span>Baixar .GLB (Preview 3D)</span>
+            <span>{downloadingGlb ? 'Exportando .GLB...' : 'Baixar .GLB (Godot 4.8)'}</span>
           </button>
           <button
             type="button"
@@ -105,6 +117,40 @@ export function GodotExporterPanel({
         </div>
       </div>
 
+      {/* Godot 4.8 GLB Export Optimization Toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-[#0E1117] border border-slate-800">
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={decimateGlbForGodot}
+            onChange={(e) => onToggleDecimateGlbForGodot(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded accent-amber-500 cursor-pointer"
+          />
+          <div className="flex flex-col">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <Scissors className="w-3.5 h-3.5 text-amber-400" />
+              <span>Decimar malha na exportação .GLB (alvo ≤ 15.000 tris visíveis)</span>
+            </span>
+            <span className="text-[11px] text-slate-400 mt-0.5">
+              Preserva esqueleto único, pesos de skinning, morphs faciais e textura dos olhos; desmarcado exporta malha completa sem outlines.
+            </span>
+          </div>
+        </label>
+
+        {lastGlbStats && (
+          <div className="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-md px-2.5 py-1.5 whitespace-nowrap">
+            {lastGlbStats.skinCount} skin · {lastGlbStats.meshCount} meshes ·{' '}
+            {(lastGlbStats.triangleCount / 1000).toFixed(1)}k tris · {lastGlbStats.materialCount} PBR
+          </div>
+        )}
+      </div>
+
+      {exportError && (
+        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/40 text-xs text-rose-200">
+          Erro na exportação: {exportError}
+        </div>
+      )}
+
       {blenderResult && (
         <div className="p-3 rounded-lg bg-[#0E1117] border border-slate-700 text-xs text-slate-300">
           {blenderResult}
@@ -125,8 +171,8 @@ export function GodotExporterPanel({
         <div className="p-3 rounded-lg bg-[#0E1117] border border-slate-800 flex flex-col gap-2 text-xs text-slate-300">
           <div className="font-semibold text-slate-200">Estrutura Inclusa no Pacote (.zip)</div>
           <ul className="font-mono text-[11px] text-slate-400 space-y-1">
-            <li>data/charforge.sqlite + data/schemas.json</li>
-            <li>job_manifest.json + run_local_build.py</li>
+            <li>data/charforge.sqlite + data/schemas.json + data/mpfb2_eye_shape_targets.json</li>
+            <li>ficha_&lt;personagem&gt;_3d.md + job_manifest.json + run_local_build.py</li>
             <li>mcp_server/index.mjs + opencode.jsonc + mcp_config.json</li>
             <li>.agents/skills/charforge-blender/SKILL.md</li>
             <li>.opencode/skills/charforge-blender/SKILL.md</li>

@@ -320,6 +320,17 @@ export type HairStyleId =
 
 export type CharacterGender = 'male' | 'female';
 
+export type EyeShapePresetId =
+  | 'default'
+  | 'noir_narrow'
+  | 'almond_feline'
+  | 'asian_epicanthic'
+  | 'round_expressive'
+  | 'tired_droopy'
+  | 'intense_hooded'
+  | 'anime_wide'
+  | 'custom';
+
 export interface MorphologyParams {
   // Explicit anatomical gender (Homem / Mulher)
   gender?: CharacterGender;
@@ -356,6 +367,19 @@ export interface MorphologyParams {
   eye_size: number;          // 0.65 .. 1.55
   eye_spacing: number;       // 0.78 .. 1.28
   eye_tilt: number;          // -0.6 .. 0.6
+  // Official MakeHuman CC0 eye shape targets (makehuman/data/targets/eyes/*)
+  eye_shape_preset?: EyeShapePresetId;
+  eye_opening?: number;      // -1.0 .. +1.0 (eye-height1-decr | incr)
+  eye_upper_lid?: number;    // -1.0 .. +1.0 (eye-height2-decr | incr)
+  eye_lower_lid?: number;    // -1.0 .. +1.0 (eye-height3-decr | incr)
+  eye_outer_corner?: number; // -1.0 .. +1.0 (eye-corner1-down | up)
+  eye_inner_corner?: number; // -1.0 .. +1.0 (eye-corner2-down | up)
+  eye_epicanthus?: number;   // -1.0 .. +1.0 (eye-epicanthus-out | in)
+  eye_fold_height?: number;  // -1.0 .. +1.0 (eye-eyefold-down | up)
+  eye_fold_shape?: number;   // -1.0 .. +1.0 (eye-eyefold-concave | convex)
+  eye_depth?: number;        // -1.0 .. +1.0 (eye-push1-in | out)
+  eye_bags?: number;         //  0.0 .. +1.0 (eye-bag-incr + eye-bag-out)
+  eye_vertical_pos?: number; // -1.0 .. +1.0 (eye-trans-down | up)
   nose_length: number;       // 0.65 .. 1.48
   nose_width: number;        // 0.65 .. 1.48
   nose_bridge: number;       // 0.00 .. 1.00
@@ -386,13 +410,21 @@ export interface MorphologyParams {
 }
 
 export interface FacialExpressionWeights {
-  blink: number;       // 0..1
-  jaw_open: number;    // 0..1
-  smile: number;       // 0..1
-  frown_anger: number; // 0..1
-  surprise: number;    // 0..1
-  sneer: number;       // 0..1
+  blink: number;         // 0..1
+  jaw_open: number;      // 0..1
+  smile: number;         // 0..1
+  frown_anger: number;   // 0..1
+  brow_tension?: number; // 0..1 (focused noir brow furrow without mouth anger)
+  surprise: number;      // 0..1
+  sneer: number;         // 0..1
 }
+
+export type FacialExpressionClipName =
+  | 'Blink'
+  | 'Frown_Anger'
+  | 'Brow_Tension'
+  | 'Smile_Ironic'
+  | 'Surprise';
 
 export type SculptBrushMode = 'orbit' | 'grab' | 'inflate' | 'carve' | 'smooth' | 'crease';
 

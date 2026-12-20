@@ -56,8 +56,19 @@ export async function createWorkspaceZipBundle(
   const shaders = Repository.listShaderPresets();
   const activeShaderId = state.project.target_shader_id || 'noir_wolf_among_us';
 
+  let parsedMorphParams: Record<string, unknown> = {};
+  try {
+    parsedMorphParams = JSON.parse(state.morphology?.params_json || '{}');
+  } catch {
+    parsedMorphParams = {};
+  }
+  const eyeShapePreset =
+    typeof parsedMorphParams.eye_shape_preset === 'string'
+      ? parsedMorphParams.eye_shape_preset
+      : 'default';
+
   const manifest = {
-    version: '1.1.0',
+    version: '1.2.0',
     project_id: state.project.id,
     slug,
     character_name: state.project.name,
@@ -65,6 +76,8 @@ export async function createWorkspaceZipBundle(
     shader_id: activeShaderId,
     target_engine: 'godot_4_8',
     sqlite_path: 'data/charforge.sqlite',
+    eye_shape_preset: eyeShapePreset,
+    eye_shape_targets_path: 'data/mpfb2_eye_shape_targets.json',
     kits_count: state.outfitKits.length,
     accessories_count: state.accessories.length,
     export_godot: true,
@@ -88,12 +101,40 @@ export async function createWorkspaceZipBundle(
   root.file('mcp_server/package.json', MCP_SERVER_PACKAGE_JSON);
   root.file('mcp_server/index.mjs', MCP_SERVER_INDEX_MJS, { unixPermissions: '755' });
 
-  // SQLite + schemas.json
+  // SQLite + schemas.json + MakeHuman eye shape targets metadata
   const dbPath = getDatabaseFilePath();
   if (fs.existsSync(dbPath)) {
     root.file('data/charforge.sqlite', fs.readFileSync(dbPath));
   }
   root.file('data/schemas.json', JSON.stringify(getSchemasConfig(), null, 2));
+  root.file(
+    'data/mpfb2_eye_shape_targets.json',
+    JSON.stringify(
+      {
+        source: 'MakeHuman Official CC0 targets (makehuman/data/targets/eyes)',
+        license: 'CC0 1.0 Universal',
+        preset: eyeShapePreset,
+        studio_params: {
+          eye_opening: Number(parsedMorphParams.eye_opening ?? 0),
+          eye_upper_lid: Number(parsedMorphParams.eye_upper_lid ?? 0),
+          eye_lower_lid: Number(parsedMorphParams.eye_lower_lid ?? 0),
+          eye_outer_corner: Number(parsedMorphParams.eye_outer_corner ?? 0),
+          eye_inner_corner: Number(parsedMorphParams.eye_inner_corner ?? 0),
+          eye_epicanthus: Number(parsedMorphParams.eye_epicanthus ?? 0),
+          eye_fold_height: Number(parsedMorphParams.eye_fold_height ?? 0),
+          eye_fold_shape: Number(parsedMorphParams.eye_fold_shape ?? 0),
+          eye_depth: Number(parsedMorphParams.eye_depth ?? 0),
+          eye_bags: Number(parsedMorphParams.eye_bags ?? 0),
+          eye_vertical_pos: Number(parsedMorphParams.eye_vertical_pos ?? 0),
+          eye_spacing: Number(parsedMorphParams.eye_spacing ?? 1),
+          eye_size: Number(parsedMorphParams.eye_size ?? 1),
+          eye_tilt: Number(parsedMorphParams.eye_tilt ?? 0.05),
+        },
+      },
+      null,
+      2
+    )
+  );
 
   // Source Sheets
   for (const sheet of state.sheets) {

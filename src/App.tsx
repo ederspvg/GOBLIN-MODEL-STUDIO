@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AnimationClipName,
+  FacialExpressionClipName,
   FacialExpressionWeights,
   MorphologyParams,
   MorphologyPresetRecord,
@@ -51,7 +52,7 @@ import {
 } from './three/MakeHumanBvhRetargeter';
 import { DEFAULT_SCENE_LIGHT } from './three/ShadersGLSL';
 import JSZip from 'jszip';
-import { triggerGlbBytesDownload } from './three/GlbExportHelper';
+import { triggerGlbBytesDownload, type GodotGlbExportStats } from './three/GlbExportHelper';
 import { safeFetchJson } from './utils/safeFetchJson';
 import {
   clampMorphologyParams,
@@ -69,7 +70,11 @@ import {
   type MakeHumanSlot,
 } from './three/MhCloFitter';
 import type { ColorOverridePair } from './three/AccessoryBuilder';
-import { downloadCharacterMarkdown } from './utils/characterMarkdownExporter';
+import {
+  buildCharacterBlueprintMarkdown,
+  downloadCharacterMarkdown,
+} from './utils/characterMarkdownExporter';
+import { buildActiveMpfbEyeTargets } from './utils/eyeShapePresets';
 import { parseCharacterBlueprintMarkdown } from './utils/characterMarkdownImporter';
 
 const PIPELINE_STEPS = [
@@ -143,6 +148,7 @@ export default function App() {
 
   const [activeClip, setActiveClip] = useState<AnimationClipName>('Idle_Breathing');
   const [activeBvhClip, setActiveBvhClip] = useState<ParsedBvhClip | null>(null);
+  const [activeFacialClip, setActiveFacialClip] = useState<FacialExpressionClipName | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
   const [showPreviewProps, setShowPreviewProps] = useState(true);
@@ -155,6 +161,10 @@ export default function App() {
   const [accessoryColors, setAccessoryColors] = useState<Record<string, ColorOverridePair>>({});
   const [kitGarmentColors, setKitGarmentColors] = useState<Record<string, ColorOverridePair>>({});
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [downloadingGlb, setDownloadingGlb] = useState(false);
+  const [decimateGlbForGodot, setDecimateGlbForGodot] = useState(false);
+  const [lastGlbStats, setLastGlbStats] = useState<GodotGlbExportStats | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const handleChangeAccessoryColor = (accId: string, patch: ColorOverridePair) => {
     setAccessoryColors((prev) => ({
@@ -699,7 +709,11 @@ export default function App() {
   const handleDownloadZip = async () => {
     if (!projectState) return;
     setDownloadingZip(true);
+    setExportError(null);
     try {
+      // Persist latest eye shapes, eyebrows, morphology & studio state into SQLite BEFORE building ZIP
+      await persistFullProjectNow(projectState.project.id, { markExported: true });
+
       // Request lightweight server workspace ZIP without uploading large GLB payloads (avoids HTTP 413)
       const [data, exportedGlbs] = await Promise.all([
         safeFetchJson<{
@@ -712,20 +726,15 @@ export default function App() {
           body: JSON.stringify({}),
         }),
         viewportRef.current
-          ? viewportRef.current.exportGlbBundle()
-          : Promise.resolve({ riggedBytes: null, showcaseBytes: null }),
+          ? viewportRef.current.exportGlbBundle({ decimateTo15k: decimateGlbForGodot })
+          : Promise.resolve({ riggedBytes: null, showcaseBytes: null, stats: null }),
       ]);
 
-      const hasGlbs = Boolean(exportedGlbs.riggedBytes || exportedGlbs.showcaseBytes);
-      if (!hasGlbs) {
-        const a = document.createElement('a');
-        a.href = data.downloadUrl;
-        a.download = data.zipFileName;
-        a.click();
-        return;
+      if (exportedGlbs.stats) {
+        setLastGlbStats(exportedGlbs.stats);
       }
 
-      // Fetch the base workspace ZIP and merge the live binary GLB models client-side
+      // Fetch the base workspace ZIP and merge live GLB models + verifiable .md blueprint + MPFB2 eye targets JSON
       const baseRes = await fetch(data.downloadUrl, {
         cache: 'no-store',
         credentials: 'same-origin',
@@ -746,26 +755,73 @@ export default function App() {
         zip.file(
           `${rootFolder}/output/godot_4_8_project/models/${slug}_rigged.glb`,
           exportedGlbs.riggedBytes,
-          { compression: 'DEFLATE', compressionOptions: { level: 3 } }
+          { compression: 'STORE' }
         );
       }
       if (exportedGlbs.showcaseBytes) {
         zip.file(
           `${rootFolder}/output/godot_4_8_project/models/${slug}_showcase_kits.glb`,
           exportedGlbs.showcaseBytes,
-          { compression: 'DEFLATE', compressionOptions: { level: 3 } }
+          { compression: 'STORE' }
         );
       }
+
+      // Include full verifiable Markdown blueprint (with MakeHuman eye shape targets, eyebrows, SHA-256, tint RGB & GDShader)
+      const markdownBlueprint = buildCharacterBlueprintMarkdown({
+        projectState,
+        styleFamily,
+        morphologyParams,
+        facialExpressions,
+        equippedMhAssets,
+        mhFitReports,
+        selectedKitIndex,
+        kitGarmentColors,
+        enabledAccessoryIds,
+        accessoryColors,
+        activeShader: activeShaderPreset,
+        shaderUniforms,
+        sceneLight,
+        activeClip,
+        activeBvhClip,
+        exportAnimationIds: exportAnimationIdsArray,
+        customBaseMesh,
+        lightingMood,
+        viewportBrightness,
+        sculptDeltas,
+      });
+      zip.file(`${rootFolder}/ficha_${slug}_3d.md`, markdownBlueprint);
+
+      // Include dedicated machine-readable MakeHuman / MPFB2 eye shape targets JSON for Blender 5.3 + MPFB2
+      const activeEyeTargets = buildActiveMpfbEyeTargets(morphologyParams);
+      zip.file(
+        `${rootFolder}/data/mpfb2_eye_shape_targets.json`,
+        JSON.stringify(
+          {
+            source: 'MakeHuman Official CC0 targets (makehuman/data/targets/eyes)',
+            license: 'CC0 1.0 Universal',
+            preset: morphologyParams.eye_shape_preset || 'default',
+            targets: activeEyeTargets,
+          },
+          null,
+          2
+        )
+      );
 
       const mergedBlob = await zip.generateAsync({ type: 'blob' });
       const blobUrl = URL.createObjectURL(mergedBlob);
       const a = document.createElement('a');
       a.href = blobUrl;
       a.download = data.zipFileName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-      await persistFullProjectNow(projectState.project.id, { markExported: true });
+      setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(blobUrl);
+      }, 60000);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setExportError(msg);
       console.error('Erro ao empacotar ZIP:', err);
     } finally {
       setDownloadingZip(false);
@@ -774,10 +830,26 @@ export default function App() {
 
   const handleDownloadGlb = async () => {
     if (!projectState || !viewportRef.current) return;
-    const { riggedBytes } = await viewportRef.current.exportGlbBundle();
-    if (riggedBytes) {
-      triggerGlbBytesDownload(riggedBytes, `${projectState.project.id}_rigged.glb`);
-      await persistFullProjectNow(projectState.project.id, { markExported: true });
+    setDownloadingGlb(true);
+    setExportError(null);
+    try {
+      const { riggedBytes, stats } = await viewportRef.current.exportGlbBundle({
+        decimateTo15k: decimateGlbForGodot,
+      });
+      if (stats) {
+        setLastGlbStats(stats);
+      }
+      if (riggedBytes) {
+        const suffix = decimateGlbForGodot ? '_15k_rigged.glb' : '_rigged.glb';
+        triggerGlbBytesDownload(riggedBytes, `${projectState.project.id}${suffix}`);
+        await persistFullProjectNow(projectState.project.id, { markExported: true });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setExportError(msg);
+      console.error('Erro ao exportar GLB:', err);
+    } finally {
+      setDownloadingGlb(false);
     }
   };
 
@@ -1235,6 +1307,7 @@ export default function App() {
                   shaderUniforms={shaderUniforms}
                   activeClip={activeClip}
                   activeBvhClip={activeBvhClip}
+                  activeFacialClip={activeFacialClip}
                   isPlaying={isPlaying}
                   playbackSpeed={playbackSpeed}
                   showPreviewProps={showPreviewProps}
@@ -1429,6 +1502,11 @@ export default function App() {
                   onDownloadGlb={handleDownloadGlb}
                   onDownloadMarkdown={handleDownloadMarkdown}
                   downloadingZip={downloadingZip}
+                  downloadingGlb={downloadingGlb}
+                  decimateGlbForGodot={decimateGlbForGodot}
+                  onToggleDecimateGlbForGodot={setDecimateGlbForGodot}
+                  lastGlbStats={lastGlbStats}
+                  exportError={exportError}
                 />
               )}
 
@@ -1501,12 +1579,14 @@ export default function App() {
               onChangeAccessoryColor={handleChangeAccessoryColor}
               activeClip={activeClip}
               activeBvhClip={activeBvhClip}
+              activeFacialClip={activeFacialClip}
               isPlaying={isPlaying}
               playbackSpeed={playbackSpeed}
               showPreviewProps={showPreviewProps}
               exportAnimationIds={exportAnimationIds}
               onSelectClip={setActiveClip}
               onSelectBvhClip={setActiveBvhClip}
+              onSelectFacialClip={setActiveFacialClip}
               onTogglePlay={() => setIsPlaying((p) => !p)}
               onChangePlaybackSpeed={setPlaybackSpeed}
               onTogglePreviewProps={setShowPreviewProps}

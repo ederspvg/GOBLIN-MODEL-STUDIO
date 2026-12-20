@@ -1,5 +1,6 @@
 import type {
   ArtStyle,
+  EyeShapePresetId,
   FacialExpressionWeights,
   FacialLandmarks,
   HairStyleId,
@@ -9,12 +10,14 @@ import type {
   StyleFamily,
   UnderwearSpec,
 } from '../types/character.ts';
+import { VALID_EYE_SHAPE_PRESETS } from './eyeShapePresets.ts';
 
 export const DEFAULT_FACIAL_EXPRESSIONS: FacialExpressionWeights = {
   blink: 0,
   jaw_open: 0,
   smile: 0,
-  frown_anger: 0.15,
+  frown_anger: 0.28,
+  brow_tension: 0.35,
   surprise: 0,
   sneer: 0,
 };
@@ -51,6 +54,18 @@ export const DEFAULT_MORPHOLOGY_PARAMS: MorphologyParams = {
   eye_size: 1.0,
   eye_spacing: 1.0,
   eye_tilt: 0.05,
+  eye_shape_preset: 'default',
+  eye_opening: 0,
+  eye_upper_lid: 0,
+  eye_lower_lid: 0,
+  eye_outer_corner: 0,
+  eye_inner_corner: 0,
+  eye_epicanthus: 0,
+  eye_fold_height: 0,
+  eye_fold_shape: 0,
+  eye_depth: 0,
+  eye_bags: 0,
+  eye_vertical_pos: 0,
   nose_length: 1.04,
   nose_width: 0.96,
   nose_bridge: 0.66,
@@ -177,6 +192,22 @@ export function clampMorphologyParams(
     eye_size: clamp(r.eye_size, 0.65, 1.55, base.eye_size),
     eye_spacing: clamp(r.eye_spacing, 0.78, 1.28, base.eye_spacing),
     eye_tilt: clamp(r.eye_tilt, -0.6, 0.6, base.eye_tilt),
+    eye_shape_preset:
+      typeof r.eye_shape_preset === 'string' &&
+      VALID_EYE_SHAPE_PRESETS.has(r.eye_shape_preset as EyeShapePresetId)
+        ? (r.eye_shape_preset as EyeShapePresetId)
+        : base.eye_shape_preset || 'default',
+    eye_opening: clamp(r.eye_opening, -1, 1, base.eye_opening ?? 0),
+    eye_upper_lid: clamp(r.eye_upper_lid, -1, 1, base.eye_upper_lid ?? 0),
+    eye_lower_lid: clamp(r.eye_lower_lid, -1, 1, base.eye_lower_lid ?? 0),
+    eye_outer_corner: clamp(r.eye_outer_corner, -1, 1, base.eye_outer_corner ?? 0),
+    eye_inner_corner: clamp(r.eye_inner_corner, -1, 1, base.eye_inner_corner ?? 0),
+    eye_epicanthus: clamp(r.eye_epicanthus, -1, 1, base.eye_epicanthus ?? 0),
+    eye_fold_height: clamp(r.eye_fold_height, -1, 1, base.eye_fold_height ?? 0),
+    eye_fold_shape: clamp(r.eye_fold_shape, -1, 1, base.eye_fold_shape ?? 0),
+    eye_depth: clamp(r.eye_depth, -1, 1, base.eye_depth ?? 0),
+    eye_bags: clamp(r.eye_bags, 0, 1, base.eye_bags ?? 0),
+    eye_vertical_pos: clamp(r.eye_vertical_pos, -1, 1, base.eye_vertical_pos ?? 0),
     nose_length: clamp(r.nose_length, 0.65, 1.48, base.nose_length),
     nose_width: clamp(r.nose_width, 0.65, 1.48, base.nose_width),
     nose_bridge: clamp(r.nose_bridge, 0, 1, base.nose_bridge),

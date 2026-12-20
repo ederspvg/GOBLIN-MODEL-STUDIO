@@ -268,14 +268,14 @@ export function applyExtendedGameAnimation(
     if (bones.Neck) bones.Neck.rotation.x = -0.26;
     if (bones.Head) bones.Head.rotation.set(-0.26, Math.sin(timeSec * 0.85) * 0.22, 0);
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-1.18, 0.14, 0.16);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 1.72;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.56;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-1.05, 0.12, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 1.56;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.51;
 
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.78, -0.12, -0.14);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 1.85;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.78;
-    if (bones.RightToeBase) bones.RightToeBase.rotation.x = -0.32;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.92, -0.10, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 1.48;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.56;
+    if (bones.RightToeBase) bones.RightToeBase.rotation.x = -0.18;
 
     if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.55, -0.18, 0.22);
     if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.10;
@@ -442,7 +442,7 @@ export function applyExtendedGameAnimation(
     const tau = u * Math.PI * 2;
 
     if (bones.Hips) {
-      bones.Hips.position.set(Math.sin(tau) * 0.04, baseHipY - 0.08 + Math.sin(tau * 2) * 0.045, 0);
+      bones.Hips.position.set(Math.sin(tau) * 0.04, baseHipY + 0.06 + Math.sin(tau * 2) * 0.045, 0);
       bones.Hips.rotation.set(0.06, Math.sin(tau) * 0.12, Math.cos(tau) * 0.06);
     }
     if (bones.Spine) bones.Spine.rotation.set(0.05, -Math.sin(tau) * 0.10, 0);
@@ -473,7 +473,7 @@ export function applyExtendedGameAnimation(
     const uR = (u + 0.5) % 1;
     const tau = u * Math.PI * 2;
     if (bones.Hips) {
-      bones.Hips.position.set(Math.sin(tau) * 0.08, baseHipY - 0.14 + Math.sin(tau * 2) * 0.05, 0);
+      bones.Hips.position.set(Math.sin(tau) * 0.08, baseHipY + 0.04 + Math.sin(tau * 2) * 0.05, 0);
       bones.Hips.rotation.set(0.10, Math.sin(tau) * 0.18, Math.cos(tau) * 0.10);
     }
     if (bones.Chest) bones.Chest.rotation.set(0.08, -Math.sin(tau) * 0.22, 0);
@@ -556,19 +556,19 @@ export function applyExtendedGameAnimation(
     // Horizontal buoyant freestyle swimming on lake surface!
     if (bones.Hips) {
       bones.Hips.position.set(0, baseHipY + 0.04 + Math.sin(tau * 2) * 0.03, 0);
-      bones.Hips.rotation.set(1.42, 0, Math.sin(tau) * 0.36);
+      bones.Hips.rotation.set(1.42, 0, Math.sin(tau) * 0.20);
     }
-    if (bones.Spine) bones.Spine.rotation.set(-0.14, 0, Math.sin(tau) * 0.18);
-    if (bones.Chest) bones.Chest.rotation.set(-0.18, 0, Math.sin(tau) * 0.26);
+    if (bones.Spine) bones.Spine.rotation.set(-0.14, 0, Math.sin(tau) * 0.10);
+    if (bones.Chest) bones.Chest.rotation.set(-0.18, 0, Math.sin(tau) * 0.12);
     // Head lifts slightly & turns to breathe
     if (bones.Neck) bones.Neck.rotation.x = -0.45;
-    if (bones.Head) bones.Head.rotation.set(-0.35, Math.max(0, Math.sin(tau)) * 0.65, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.35, Math.max(0, Math.sin(tau)) * 0.55, 0);
 
-    // Full 360-degree freestyle crawl arm strokes
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-tau - 1.5, 0, 0.32 + Math.max(0, Math.sin(tau)) * 0.38);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.35 - Math.max(0, Math.cos(tau)) * 0.95;
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-(tau + Math.PI) - 1.5, 0, -0.32 - Math.max(0, -Math.sin(tau)) * 0.38);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.35 - Math.max(0, -Math.cos(tau)) * 0.95;
+    // Full 360-degree freestyle crawl arm strokes (clean lateral clearance)
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-tau - 1.5, 0, 0.34 + Math.max(0, Math.sin(tau)) * 0.24);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.35 - Math.max(0, Math.cos(tau)) * 0.85;
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-(tau + Math.PI) - 1.5, 0, -0.34 - Math.max(0, -Math.sin(tau)) * 0.24);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.35 - Math.max(0, -Math.cos(tau)) * 0.85;
 
     // Fast flutter kick (3x frequency!)
     const kick = Math.sin(tau * 3);
@@ -710,10 +710,12 @@ export function applyExtendedGameAnimation(
     }
     if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.42 + cross * 1.24;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.46, 0.12, 0.14);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.62;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.32, -0.12, -0.14);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.54;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.36, 0.10, 0.12);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.44;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.20, -0.10, -0.12);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.22;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.42;
     setHandCurl(bones, 'Left', 0.98, 0.92);
     setHandCurl(bones, 'Right', 0.98, 0.92);
     return true;
@@ -766,10 +768,12 @@ export function applyExtendedGameAnimation(
     if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.28, 0.56, -0.24);
     if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.82;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.52, 0.12, 0.15);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.78;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.28, -0.12, -0.15);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.68;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.40, 0.10, 0.12);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.52;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.12;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.10, -0.12);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.26;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.44;
     setHandCurl(bones, 'Left', 0.96);
     setHandCurl(bones, 'Right', 0.96);
     return true;
@@ -810,32 +814,36 @@ export function applyExtendedGameAnimation(
     const kick1 = u > 0.30 && u < 0.46 ? Math.sin(((u - 0.30) / 0.16) * Math.PI) : 0;
     const kick2 = u > 0.62 && u < 0.78 ? Math.sin(((u - 0.62) / 0.16) * Math.PI) : 0;
     const recoil = Math.max(kick1, kick2);
-    const breath = Math.sin(timeSec * 2.1) * 0.015;
+    const breath = Math.sin(timeSec * 2.1) * 0.012;
 
-    // Weaver/Isosceles tactical stance (Resident Evil 4 / Alan Wake!)
+    // Weaver/Isosceles tactical stance — both feet planted, pistol dead-level forward!
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.08, -recoil * 0.02);
-      bones.Hips.rotation.set(0.06, -0.22, 0);
+      bones.Hips.position.set(0, baseHipY - 0.05, -recoil * 0.018);
+      bones.Hips.rotation.set(0.05, -0.18, 0);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.08 - recoil * 0.04, 0.10, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.06 - recoil * 0.06 + breath, 0.12, 0);
-    if (bones.Neck) bones.Neck.rotation.set(-0.04, 0.04, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.04, 0.06, -0.06); // cheek sight tilt
+    if (bones.Spine) bones.Spine.rotation.set(0.06 - recoil * 0.03, 0.08, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.05 - recoil * 0.05 + breath, 0.10, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.04, 0.02, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.04, 0.02, -0.05);
 
-    // Two-handed tactical pistol grip straight ahead!
-    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.14, 0.04);
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.46 - recoil * 0.18 + breath, 0.24, -0.08);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.16 - recoil * 0.12;
-    if (bones.RightHand) bones.RightHand.rotation.x = -recoil * 0.22;
+    // Two-handed tactical pistol grip straight ahead (RH & LH meet cleanly at center sightline!)
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.12, 0.03);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.46 - recoil * 0.15 + breath, 0.36, -0.03);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.14 - recoil * 0.08;
+    // Wrist counter-yaw & level pitch so pistol barrel aims dead straight along world +Z!
+    if (bones.RightHand) bones.RightHand.rotation.set(0.06 - recoil * 0.18, -0.34, 0);
 
     if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.16, -0.02);
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-1.38 - recoil * 0.16 + breath, -0.44, 0.14);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.48 - recoil * 0.10;
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-1.38 - recoil * 0.13 + breath, -0.52, 0.06);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.34 - recoil * 0.08;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.10, 0.12);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.45;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.26, -0.10, -0.12);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.36;
+    // Balanced grounded staggered stance
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.26, 0.08, 0.10);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.32;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.06;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.08, -0.10);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.18;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.36;
 
     setTriggerHand(bones, 'Right', recoil);
     setHandCurl(bones, 'Left', 0.85, 0.65);
@@ -846,32 +854,29 @@ export function applyExtendedGameAnimation(
     const u = (timeSec * 0.85) % 1;
     const recoil = u > 0.40 && u < 0.60 ? Math.sin(((u - 0.40) / 0.20) * Math.PI) : 0;
 
+    // Authentic bladed tactical rifle stance: Left shoulder forward (+Z), Right shoulder back (-Z) pocket!
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.10, -recoil * 0.035);
-      bones.Hips.rotation.set(0.08, -0.48, 0);
+      bones.Hips.position.set(0, baseHipY - 0.06, -recoil * 0.028);
+      bones.Hips.rotation.set(0.06, -0.52, 0);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.10 - recoil * 0.05, 0.14, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.08 - recoil * 0.08, 0.18, 0);
-    if (bones.Head) bones.Head.rotation.set(0.06, 0.24, -0.16); // cheek welded to rifle stock
+    if (bones.Spine) bones.Spine.rotation.set(0.06 - recoil * 0.03, 0.04, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.05 - recoil * 0.05, 0.04, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.02, 0.20, -0.04);
+    if (bones.Head) bones.Head.rotation.set(0.05, 0.24, -0.12); // cheek welded straight down rifle sights!
 
-    // Right hand on trigger/pistol grip tucked against right shoulder
-    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.16, 0.08);
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.98 - recoil * 0.14, 0.28, -0.36);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.42;
+    // Shoulders braced for two-handed rifle grip (exact arm/hand positioning solved by TwoHandedArmIK!)
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.10, 0.04);
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.18, 0.02);
 
-    // Left hand extended forward supporting rifle barrel/forend
-    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.22, 0.04);
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-1.32 - recoil * 0.14, -0.58, 0.22);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.68;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.72;
-
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.42, 0.14, 0.15);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.56;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.32, -0.14, -0.15);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.44;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.14, 0.12);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.42;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.24, -0.14, -0.12);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.24;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.46;
 
     setTriggerHand(bones, 'Right', recoil);
-    setHandCurl(bones, 'Left', 0.76, 0.55);
+    setHandCurl(bones, 'Left', 0.86, 0.42);
     return true;
   }
 
@@ -882,27 +887,29 @@ export function applyExtendedGameAnimation(
     const rack = u > 0.72 ? Math.sin(((u - 0.72) / 0.28) * Math.PI) : 0;
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.06, 0);
-      bones.Hips.rotation.y = -0.18;
+      bones.Hips.position.set(0, baseHipY - 0.04, 0);
+      bones.Hips.rotation.y = -0.16;
     }
-    if (bones.Chest) bones.Chest.rotation.set(0.10, 0.10, 0);
-    if (bones.Head) bones.Head.rotation.set(0.22, 0.04, 0); // eyes down checking magazine well
+    if (bones.Chest) bones.Chest.rotation.set(0.08, 0.10, 0);
+    if (bones.Head) bones.Head.rotation.set(0.20, 0.04, 0);
 
-    // Right hand tilts gun slightly inward at chest level
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.88 + rack * 0.12, 0.42, -0.22);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.35;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.52;
+    // Right hand holds pistol canted slightly inward at chest level
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.86 + rack * 0.10, 0.38, -0.16);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.16;
+    if (bones.RightHand) bones.RightHand.rotation.set(0.42, -0.22, -0.24);
 
     // Left hand reaches to left belt pouch then snaps up to magazine well / slide
     if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(-0.92 + grabHip * 0.85, -0.45 + grabHip * 0.55, 0.18 + grabHip * 0.16);
+      bones.LeftUpperArm.rotation.set(-0.88 + grabHip * 0.82, -0.46 + grabHip * 0.52, 0.14 + grabHip * 0.14);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.48 + grabHip * 0.92 - rack * 0.18;
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.32 + grabHip * 0.85 - rack * 0.16;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.22, 0, 0.10);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.34;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.16, 0, -0.10);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.28;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.18, 0.06, 0.08);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.24;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.06;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.14, -0.06, -0.08);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.16;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.30;
     setHandCurl(bones, 'Right', 0.90);
     setHandCurl(bones, 'Left', 0.86);
     return true;
@@ -914,22 +921,25 @@ export function applyExtendedGameAnimation(
     const fire = u > 0.46 && u < 0.58 ? Math.sin(((u - 0.46) / 0.12) * Math.PI) : 0;
 
     if (bones.Hips) {
-      bones.Hips.position.set(peek * 0.18, baseHipY - 0.26 + peek * 0.08, 0);
-      bones.Hips.rotation.set(0.16, -0.35 + peek * 0.22, -peek * 0.22);
+      bones.Hips.position.set(peek * 0.16, baseHipY - 0.24 + peek * 0.08, 0);
+      bones.Hips.rotation.set(0.14, -0.30 + peek * 0.20, -peek * 0.18);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.14, 0.14, -peek * 0.18);
-    if (bones.Chest) bones.Chest.rotation.set(0.10, 0.18, -peek * 0.16);
-    if (bones.Head) bones.Head.rotation.set(-0.14, 0.12, peek * 0.14);
+    if (bones.Spine) bones.Spine.rotation.set(0.12, 0.12, -peek * 0.14);
+    if (bones.Chest) bones.Chest.rotation.set(0.08, 0.16, -peek * 0.14);
+    if (bones.Head) bones.Head.rotation.set(-0.12, 0.10, peek * 0.12);
 
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.75 - peek * 0.74 - fire * 0.16, 0.35 - peek * 0.12, -0.22);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.42 + peek * 1.24;
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.72 - peek * 0.65, -0.45, 0.18);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.38 + peek * 0.88;
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.78 - peek * 0.68 - fire * 0.14, 0.36 - peek * 0.08, -0.14);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.26 + peek * 1.10;
+    if (bones.RightHand) bones.RightHand.rotation.set(0.38 - peek * 0.32 - fire * 0.16, -0.26, 0);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.74 - peek * 0.62, -0.48, 0.12);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.24 + peek * 0.84;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.92, 0.10, 0.14);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 1.42;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.72, -0.10, -0.14);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 1.32;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.88, 0.10, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 1.38;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.50;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.76, -0.10, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 1.30;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.54;
     setTriggerHand(bones, 'Right', fire);
     setHandCurl(bones, 'Left', 0.82);
     return true;
@@ -940,34 +950,36 @@ export function applyExtendedGameAnimation(
   // =========================================================================
   if (clip === 'Blade_Slash_Combo') {
     const u = (timeSec * 0.86) % 1;
-    // Fast diagonal forehand slash + backhand return slash
+    // Fast diagonal forehand slash + backhand return slash in front of body
     const slash1 = u < 0.48 ? Math.sin((u / 0.48) * Math.PI) : 0;
     const slash2 = u >= 0.48 ? Math.sin(((u - 0.48) / 0.52) * Math.PI) : 0;
-    const yaw = -0.45 + slash1 * 1.05 - slash2 * 0.95;
+    const yaw = -0.38 + slash1 * 0.92 - slash2 * 0.82;
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.12, (slash1 + slash2) * 0.06);
-      bones.Hips.rotation.set(0.12, yaw * 0.48, 0);
+      bones.Hips.position.set(0, baseHipY - 0.08, (slash1 + slash2) * 0.05);
+      bones.Hips.rotation.set(0.10, yaw * 0.45, 0);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.10, yaw * 0.35, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.10, yaw * 0.58, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.12, -yaw * 0.72, 0);
+    if (bones.Spine) bones.Spine.rotation.set(0.08, yaw * 0.32, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.08, yaw * 0.52, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.10, -yaw * 0.68, 0);
 
     if (bones.RightUpperArm) {
       bones.RightUpperArm.rotation.set(
-        -1.35 + slash1 * 0.95 - slash2 * 0.25,
-        -0.55 + slash1 * 1.55 - slash2 * 1.25,
-        -0.55 + slash1 * 0.65 - slash2 * 0.45
+        -1.35 + slash1 * 0.52 - slash2 * 0.22,
+        -0.38 + slash1 * 1.15 - slash2 * 0.95,
+        -0.34 + slash1 * 0.35 - slash2 * 0.25
       );
     }
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.85 + slash1 * 0.55 + slash2 * 0.45;
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.68, -0.25, 0.38);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.15;
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.78 + slash1 * 0.45 + slash2 * 0.38;
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.68, -0.28, 0.28);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.18;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.48, 0.12, 0.15);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.66;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.32, -0.12, -0.15);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.52;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.36, 0.10, 0.12);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.46;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.10;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.22, -0.10, -0.12);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.24;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.46;
     setHandCurl(bones, 'Right', 0.98, 0.90);
     setHandCurl(bones, 'Left', 0.85);
     return true;
@@ -976,27 +988,29 @@ export function applyExtendedGameAnimation(
   if (clip === 'Heavy_Axe_Swing') {
     const u = (timeSec * 0.72) % 1;
     // 0..0.45: windup overhead -> 0.45..0.68: heavy cleave down -> 0.68..1.0: recovery
-    const swingAngle = sampleCyclic(u, [-0.85, -2.15, -2.65, -2.55, -0.45, 0.22, -0.12, -0.55]);
-    const torsoPitch = sampleCyclic(u, [0.04, -0.18, -0.24, -0.16, 0.32, 0.42, 0.24, 0.10]);
+    const swingAngle = sampleCyclic(u, [-0.85, -2.05, -2.55, -2.45, -0.55, 0.12, -0.18, -0.58]);
+    const torsoPitch = sampleCyclic(u, [0.04, -0.16, -0.22, -0.14, 0.30, 0.38, 0.22, 0.10]);
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.12 - Math.max(0, torsoPitch) * 0.14, 0);
-      bones.Hips.rotation.set(torsoPitch * 0.45, -0.25, 0);
+      bones.Hips.position.set(0, baseHipY - 0.08 - Math.max(0, torsoPitch) * 0.12, 0);
+      bones.Hips.rotation.set(torsoPitch * 0.40, -0.22, 0);
     }
-    if (bones.Spine) bones.Spine.rotation.x = torsoPitch * 0.45;
-    if (bones.Chest) bones.Chest.rotation.set(torsoPitch * 0.55, 0.18, 0);
-    if (bones.Head) bones.Head.rotation.x = -torsoPitch * 0.55;
+    if (bones.Spine) bones.Spine.rotation.x = torsoPitch * 0.42;
+    if (bones.Chest) bones.Chest.rotation.set(torsoPitch * 0.50, 0.16, 0);
+    if (bones.Head) bones.Head.rotation.x = -torsoPitch * 0.50;
 
-    // Both hands locked together on heavy two-handed handle
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(swingAngle, 0.34, -0.18);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.68;
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(swingAngle + 0.08, -0.42, 0.22);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.78;
+    // Both hands gripping heavy two-handed axe handle together
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(swingAngle, 0.42, -0.10);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.62;
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(swingAngle + 0.06, -0.46, 0.12);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.68;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.48, 0.10, 0.16);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.72;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.32, -0.10, -0.16);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.56;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.36, 0.10, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.48;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.12;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.22, -0.10, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.24;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.46;
     setHandCurl(bones, 'Right', 0.98, 0.92);
     setHandCurl(bones, 'Left', 0.98, 0.92);
     return true;
@@ -1073,17 +1087,17 @@ export function applyExtendedGameAnimation(
 
   if (clip === 'Ride_Motorcycle') {
     const t = timeSec * 1.5;
-    const lean = Math.sin(t) * 0.34;
+    const lean = Math.sin(t) * 0.18;
     const roadVib = Math.sin(timeSec * 18) * 0.004;
 
     if (bones.Hips) {
-      bones.Hips.position.set(lean * 0.12, baseHipY - 0.30 + roadVib, 0);
-      bones.Hips.rotation.set(0.24, lean * 0.12, -lean);
+      bones.Hips.position.set(lean * 0.08, baseHipY - 0.30 + roadVib, 0);
+      bones.Hips.rotation.set(0.24, lean * 0.10, -lean);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.22, 0, -lean * 0.22);
-    if (bones.Chest) bones.Chest.rotation.set(0.18, 0, -lean * 0.18);
+    if (bones.Spine) bones.Spine.rotation.set(0.22, 0, -lean * 0.18);
+    if (bones.Chest) bones.Chest.rotation.set(0.18, 0, -lean * 0.14);
     if (bones.Neck) bones.Neck.rotation.x = -0.28;
-    if (bones.Head) bones.Head.rotation.set(-0.28, -lean * 0.38, lean * 0.48); // horizon level!
+    if (bones.Head) bones.Head.rotation.set(-0.28, -lean * 0.32, lean * 0.42); // horizon level!
 
     // Straddling motorcycle tank with knees tucked on footpegs
     if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-1.12, 0.18, 0.34);
@@ -1150,16 +1164,19 @@ export function applyExtendedGameAnimation(
     if (bones.Chest) bones.Chest.rotation.set(0.04 * raise, pan * 0.45, 0);
     if (bones.Head) bones.Head.rotation.set(0.08 * raise, pan * 0.25, -0.08 * raise);
 
-    // Both hands raised cradling camera viewfinder right in front of right eye!
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.35 - raise * 0.92, 0.42 * raise, -0.24 - raise * 0.18);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.65 - raise * 1.32;
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.35 - raise * 0.96, -0.52 * raise, 0.20 + raise * 0.12);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.68 - raise * 1.28;
+    // Both hands raised cradling camera viewfinder right in front of right eye; wrist levels lens straight forward (+Z)!
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.30 - raise * 0.72, 0.44 * raise, -0.16 - raise * 0.10);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.45 - raise * 1.12;
+    if (bones.RightHand) bones.RightHand.rotation.set(0.98 * raise, -0.40 * raise, 0);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.30 - raise * 0.76, -0.48 * raise, 0.14 + raise * 0.08);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.48 - raise * 1.10;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.18, 0, 0.10);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.26;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.14, 0, -0.10);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.22;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.16, 0.06, 0.08);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.20;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.04;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.14, -0.06, -0.08);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.16;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.30;
 
     setTriggerHand(bones, 'Right', click);
     setHandCurl(bones, 'Left', 0.65);
@@ -1180,14 +1197,13 @@ export function applyExtendedGameAnimation(
     if (bones.Neck) bones.Neck.rotation.x = 0.24;
     if (bones.Head) bones.Head.rotation.set(0.28 + Math.sin(t * 0.6) * 0.03, 0.04, 0);
 
-    // Right hand holds smartphone at chest height; left hand supports/scrolls
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.62, 0.34, -0.16);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.36;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.78;
+    // Right hand holds smartphone at chest height angled toward eyes; left hand supports/scrolls
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.62, 0.36, -0.14);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.28;
+    if (bones.RightHand) bones.RightHand.rotation.set(0.46, -0.28, 0.16);
 
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.58, -0.36, 0.16);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.30 + thumbTap * 0.06;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.68;
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.58, -0.38, 0.14);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.22 + thumbTap * 0.06;
 
     setHandCurl(bones, 'Right', 0.68, 0.25 + thumbTap * 0.45);
     setHandCurl(bones, 'Left', 0.56, 0.30 + (1 - thumbTap) * 0.38);
@@ -1197,10 +1213,10 @@ export function applyExtendedGameAnimation(
   if (clip === 'Flashlight_Search') {
     const t = timeSec * 1.25;
     const scanYaw = Math.sin(t) * 0.58;
-    const scanPitch = Math.sin(t * 0.7) * 0.18;
+    const scanPitch = Math.sin(t * 0.7) * 0.16;
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.05, 0);
+      bones.Hips.position.set(0, baseHipY - 0.04, 0);
       bones.Hips.rotation.set(0.05, scanYaw * 0.22, 0);
     }
     if (bones.Spine) bones.Spine.rotation.set(0.06, scanYaw * 0.28, 0);
@@ -1208,16 +1224,19 @@ export function applyExtendedGameAnimation(
     if (bones.Neck) bones.Neck.rotation.set(scanPitch * 0.35, scanYaw * 0.25, 0);
     if (bones.Head) bones.Head.rotation.set(scanPitch * 0.45, scanYaw * 0.30, 0);
 
-    // Alan Wake / Resident Evil tense flashlight sweep at shoulder level
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.18 + scanPitch, -scanYaw * 0.35 + 0.12, -0.14);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.58;
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.42, -0.18, 0.22);
+    // Alan Wake / Resident Evil tense flashlight sweep dead-level ahead at shoulder height
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.12 + scanPitch, -scanYaw * 0.30 + 0.14, -0.12);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.46;
+    if (bones.RightHand) bones.RightHand.rotation.set(0.04, -0.10, 0);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.42, -0.18, 0.20);
     if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.92;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.24, 0, 0.10);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.36;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, 0, -0.10);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.28;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.22, 0.06, 0.08);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.28;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.06;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.16, -0.06, -0.08);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.18;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.34;
     setHandCurl(bones, 'Right', 0.90);
     setHandCurl(bones, 'Left', 0.52);
     return true;

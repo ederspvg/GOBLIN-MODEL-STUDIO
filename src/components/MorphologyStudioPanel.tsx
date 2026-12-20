@@ -21,6 +21,7 @@ import type {
   AccessoryRecord,
   AnimationClipName,
   CharacterGender,
+  FacialExpressionClipName,
   FacialExpressionWeights,
   HairStyleId,
   MorphologyParams,
@@ -39,10 +40,12 @@ import { ShaderPanel } from './ShaderPanel';
 import { MakeHumanWardrobePanel } from './MakeHumanWardrobePanel';
 import { AnimationStudioPanel } from './AnimationStudioPanel';
 import { EyeColorControlCard } from './EyeColorControlCard';
+import { EyeShapeControlCard } from './EyeShapeControlCard';
 import type { UploadedBaseMeshAsset } from '../three/CustomBaseMeshLoader';
 import type { EquippedMakeHumanAsset, FittedAssetReport } from '../three/MhCloFitter';
 import type { ParsedBvhClip } from '../three/MakeHumanBvhRetargeter';
 import type { ColorOverridePair } from '../three/AccessoryBuilder';
+import { FACIAL_EXPRESSION_CLIPS } from '../three/FacialExpressionClips';
 
 type StudioTab = 'morphology' | 'wardrobe' | 'animations' | 'sculpt' | 'expressions' | 'shader';
 type MorphSubTab = 'body' | 'face' | 'appearance';
@@ -88,12 +91,14 @@ interface MorphologyStudioPanelProps {
   onChangeAccessoryColor: (accId: string, patch: ColorOverridePair) => void;
   activeClip: AnimationClipName;
   activeBvhClip: ParsedBvhClip | null;
+  activeFacialClip?: FacialExpressionClipName | null;
   isPlaying: boolean;
   playbackSpeed: number;
   showPreviewProps: boolean;
   exportAnimationIds: Set<AnimationClipName>;
   onSelectClip: (clip: AnimationClipName) => void;
   onSelectBvhClip: (clip: ParsedBvhClip | null) => void;
+  onSelectFacialClip?: (clip: FacialExpressionClipName | null) => void;
   onTogglePlay: () => void;
   onChangePlaybackSpeed: (speed: number) => void;
   onTogglePreviewProps: (show: boolean) => void;
@@ -187,28 +192,76 @@ const BRUSH_OPTIONS: Array<{ id: SculptBrushMode; label: string; desc: string }>
 
 const EXPRESSION_PRESETS: Array<{ label: string; weights: FacialExpressionWeights }> = [
   {
-    label: 'Neutro',
-    weights: { blink: 0, jaw_open: 0, smile: 0, frown_anger: 0.08, surprise: 0, sneer: 0 },
+    label: 'Sério Padrão',
+    weights: {
+      blink: 0,
+      jaw_open: 0,
+      smile: 0,
+      frown_anger: 0.28,
+      brow_tension: 0.35,
+      surprise: 0,
+      sneer: 0,
+    },
   },
   {
     label: 'Tenso Noir',
-    weights: { blink: 0.12, jaw_open: 0.04, smile: 0, frown_anger: 0.65, surprise: 0, sneer: 0.2 },
+    weights: {
+      blink: 0.1,
+      jaw_open: 0.04,
+      smile: 0,
+      frown_anger: 0.65,
+      brow_tension: 0.85,
+      surprise: 0,
+      sneer: 0.2,
+    },
   },
   {
     label: 'Raiva',
-    weights: { blink: 0.15, jaw_open: 0.35, smile: 0, frown_anger: 0.95, surprise: 0, sneer: 0.25 },
+    weights: {
+      blink: 0.14,
+      jaw_open: 0.32,
+      smile: 0,
+      frown_anger: 0.95,
+      brow_tension: 0.95,
+      surprise: 0,
+      sneer: 0.25,
+    },
   },
   {
-    label: 'Malandro',
-    weights: { blink: 0.08, jaw_open: 0, smile: 0.25, frown_anger: 0.15, surprise: 0, sneer: 0.9 },
+    label: 'Irônico',
+    weights: {
+      blink: 0.08,
+      jaw_open: 0,
+      smile: 0.22,
+      frown_anger: 0.15,
+      brow_tension: 0.55,
+      surprise: 0,
+      sneer: 0.9,
+    },
   },
   {
-    label: 'Susto',
-    weights: { blink: 0, jaw_open: 0.55, smile: 0, frown_anger: 0, surprise: 0.95, sneer: 0 },
+    label: 'Surpresa',
+    weights: {
+      blink: 0,
+      jaw_open: 0.35,
+      smile: 0,
+      frown_anger: 0,
+      brow_tension: 0,
+      surprise: 0.95,
+      sneer: 0,
+    },
   },
   {
     label: 'Sorriso',
-    weights: { blink: 0.06, jaw_open: 0.1, smile: 0.85, frown_anger: 0, surprise: 0, sneer: 0 },
+    weights: {
+      blink: 0.06,
+      jaw_open: 0.1,
+      smile: 0.85,
+      frown_anger: 0,
+      brow_tension: 0.05,
+      surprise: 0,
+      sneer: 0,
+    },
   },
 ];
 
@@ -292,12 +345,14 @@ export function MorphologyStudioPanel({
   onChangeAccessoryColor,
   activeClip,
   activeBvhClip,
+  activeFacialClip = null,
   isPlaying,
   playbackSpeed,
   showPreviewProps,
   exportAnimationIds,
   onSelectClip,
   onSelectBvhClip,
+  onSelectFacialClip,
   onTogglePlay,
   onChangePlaybackSpeed,
   onTogglePreviewProps,
@@ -780,6 +835,12 @@ export function MorphologyStudioPanel({
 
               {morphSubTab === 'face' && (
                 <>
+                  <EyeShapeControlCard
+                    params={params}
+                    onChangeEyeShape={(patch) => onChangeParams({ ...params, ...patch })}
+                    onFocusFace={onFocusFace}
+                    defaultSlidersOpen
+                  />
                   <EyeColorControlCard
                     eyeLeftHex={params.eye_left_hex}
                     eyeRightHex={params.eye_right_hex}
@@ -942,6 +1003,8 @@ export function MorphologyStudioPanel({
             eyeRightPack={params.eye_right_pack}
             eyeRightTexture={params.eye_right_texture}
             eyeIrisDiscPct={params.eye_iris_disc_pct}
+            morphologyParams={params}
+            onChangeEyeShape={(patch) => onChangeParams({ ...params, ...patch })}
             onChangeEyeConfig={(patch) => onChangeParams({ ...params, ...patch })}
             onFocusFace={onFocusFace}
             onDownloadMarkdown={onDownloadMarkdown}
@@ -1082,9 +1145,9 @@ export function MorphologyStudioPanel({
           <div className="flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-xs font-semibold text-slate-100">Expressões Faciais (Blendshapes)</h3>
+                <h3 className="text-xs font-semibold text-slate-100">Expressões Faciais & Clips (.GLB)</h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Exportáveis no `.glb` para animações no Godot 4.8 e Blender.
+                  Exportados no <code>.glb</code> com morph targets preservados e repouso sério noir.
                 </p>
               </div>
               <button
@@ -1096,12 +1159,62 @@ export function MorphologyStudioPanel({
               </button>
             </div>
 
+            {onSelectFacialClip && (
+              <div className="flex flex-col gap-2 p-2.5 rounded-lg bg-[#0E1117] border border-amber-500/30">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-amber-300">
+                    Testar Clips Faciais do .GLB (5 clips)
+                  </span>
+                  {activeFacialClip && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectFacialClip(null)}
+                      className="text-[10px] text-slate-400 hover:text-amber-300 cursor-pointer"
+                    >
+                      Parar clip
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {FACIAL_EXPRESSION_CLIPS.map((clip) => {
+                    const isActive = activeFacialClip === clip.id;
+                    return (
+                      <button
+                        key={clip.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectFacialClip(isActive ? null : clip.id);
+                          onFocusFace();
+                        }}
+                        title={clip.description}
+                        className={`px-2 py-1.5 rounded-md border text-left transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#12161D] border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="text-[11px] font-mono font-semibold truncate">
+                          {clip.shortLabel}
+                        </div>
+                        <div className="text-[9px] text-slate-400 truncate">
+                          {clip.loop ? `Loop · ${clip.durationSec}s` : `Pontual · ${clip.durationSec}s`}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-1.5">
               {EXPRESSION_PRESETS.map((ep) => (
                 <button
                   key={ep.label}
                   type="button"
-                  onClick={() => onChangeExpressions({ ...ep.weights })}
+                  onClick={() => {
+                    onSelectFacialClip?.(null);
+                    onChangeExpressions({ ...ep.weights });
+                  }}
                   className="py-1.5 px-2 rounded-md bg-[#0E1117] border border-slate-800 hover:border-amber-500/60 text-xs text-slate-200 cursor-pointer"
                 >
                   {ep.label}
@@ -1115,42 +1228,70 @@ export function MorphologyStudioPanel({
                 value={expressions.blink}
                 min={0}
                 max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, blink: v })}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, blink: v });
+                }}
+              />
+              <SliderRow
+                label="Tensão Sobrancelhas (Brow Tension)"
+                value={expressions.brow_tension ?? 0.35}
+                min={0}
+                max={1}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, brow_tension: v });
+                }}
+              />
+              <SliderRow
+                label="Raiva / Testa Franzida (Frown)"
+                value={expressions.frown_anger}
+                min={0}
+                max={1}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, frown_anger: v });
+                }}
               />
               <SliderRow
                 label="Abrir Boca / Mandíbula"
                 value={expressions.jaw_open}
                 min={0}
                 max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, jaw_open: v })}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, jaw_open: v });
+                }}
               />
               <SliderRow
-                label="Raiva / Tensão Noir"
-                value={expressions.frown_anger}
+                label="Sorriso Irônico (Sneer)"
+                value={expressions.sneer}
                 min={0}
                 max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, frown_anger: v })}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, sneer: v });
+                }}
               />
               <SliderRow
                 label="Sorriso"
                 value={expressions.smile}
                 min={0}
                 max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, smile: v })}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, smile: v });
+                }}
               />
               <SliderRow
-                label="Sorriso Malandro (Sneer)"
-                value={expressions.sneer}
-                min={0}
-                max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, sneer: v })}
-              />
-              <SliderRow
-                label="Surpresa / Susto"
+                label="Surpresa (Sobrancelhas Erguidas)"
                 value={expressions.surprise}
                 min={0}
                 max={1}
-                onChange={(v) => onChangeExpressions({ ...expressions, surprise: v })}
+                onChange={(v) => {
+                  onSelectFacialClip?.(null);
+                  onChangeExpressions({ ...expressions, surprise: v });
+                }}
               />
             </div>
           </div>

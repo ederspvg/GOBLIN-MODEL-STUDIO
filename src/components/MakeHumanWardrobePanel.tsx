@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   Layers,
 } from 'lucide-react';
-import type { AccessoryRecord } from '../types/character';
+import type { AccessoryRecord, MorphologyParams } from '../types/character';
 import type { ColorOverridePair } from '../three/AccessoryBuilder';
 import {
   fetchParsedMhCloAsset,
@@ -28,6 +28,7 @@ import {
 } from '../three/MhCloFitter';
 import { compressImageFile, safeFetchJson } from '../utils/safeFetchJson';
 import { EyeColorControlCard, type EyeConfigPatch } from './EyeColorControlCard';
+import { EyeShapeControlCard, type EyeShapePatch } from './EyeShapeControlCard';
 
 export const POLY_BUDGET_TRIS_LIMIT = 10_000;
 
@@ -91,6 +92,8 @@ interface MakeHumanWardrobePanelProps {
   eyeRightPack?: string;
   eyeRightTexture?: string;
   eyeIrisDiscPct?: number;
+  morphologyParams?: MorphologyParams;
+  onChangeEyeShape?: (patch: EyeShapePatch) => void;
   onChangeEyeConfig?: (patch: EyeConfigPatch) => void;
   onFocusFace?: () => void;
   onDownloadMarkdown?: () => void;
@@ -98,6 +101,7 @@ interface MakeHumanWardrobePanelProps {
 
 const SLOT_LABELS_PT: Record<MakeHumanSlot, string> = {
   hair: 'Cabelo',
+  eyebrows: 'Sobrancelhas',
   outerwear: 'Casaco',
   top: 'Blusa',
   bottom: 'Calça',
@@ -117,6 +121,7 @@ const ACCESSORY_SWATCHES = ['#1E222B', '#6B4423', '#D4A359', '#94A3B8', '#991B1B
 const SLOT_FILTERS: Array<{ id: MakeHumanSlot | 'all'; label: string }> = [
   { id: 'all', label: 'Todos' },
   { id: 'hair', label: 'Cabelo' },
+  { id: 'eyebrows', label: 'Sobrancelhas' },
   { id: 'outerwear', label: 'Casacos' },
   { id: 'top', label: 'Blusas' },
   { id: 'bottom', label: 'Calças' },
@@ -130,6 +135,7 @@ const SLOT_FILTERS: Array<{ id: MakeHumanSlot | 'all'; label: string }> = [
 
 const SINGLE_SLOT_SET = new Set<MakeHumanSlot>([
   'hair',
+  'eyebrows',
   'top',
   'outerwear',
   'bottom',
@@ -192,6 +198,8 @@ export function MakeHumanWardrobePanel({
   eyeRightPack,
   eyeRightTexture,
   eyeIrisDiscPct,
+  morphologyParams,
+  onChangeEyeShape,
   onChangeEyeConfig,
   onFocusFace,
   onDownloadMarkdown,
@@ -389,7 +397,14 @@ export function MakeHumanWardrobePanel({
           },
         }));
       }
-      const chosenHex = overrideTintHex || parsed.diffuseColorHex || '#3B4252';
+      const inheritedHairHex =
+        item.slot === 'eyebrows'
+          ? equippedAssets.find((a) => a.slot === 'hair')?.tintHex ||
+            equippedAssets.find((a) => a.slot === 'facial_hair')?.tintHex ||
+            baseHairHex ||
+            '#281F1A'
+          : undefined;
+      const chosenHex = overrideTintHex || inheritedHairHex || parsed.diffuseColorHex || '#3B4252';
       // Always apply full .mhclo barycentric fit directly in the 3D viewport — NEVER block by hm08!
       commitEquippedAsset(item, parsed, chosenHex, preferOriginalTexture);
     } catch (err: unknown) {
@@ -803,7 +818,7 @@ export function MakeHumanWardrobePanel({
           <div className="flex flex-col gap-2">
             {equippedAssets.map((eq) => {
               const swatches =
-                eq.slot === 'hair' || eq.slot === 'facial_hair'
+                eq.slot === 'hair' || eq.slot === 'eyebrows' || eq.slot === 'facial_hair'
                   ? HAIR_SWATCHES
                   : eq.slot === 'accessory' || eq.slot === 'hat'
                     ? ACCESSORY_SWATCHES
@@ -1097,6 +1112,15 @@ export function MakeHumanWardrobePanel({
             })}
           </div>
         </div>
+      )}
+
+      {/* 2D-0. MakeHuman CC0 Eye Shape Targets */}
+      {morphologyParams && onChangeEyeShape && (
+        <EyeShapeControlCard
+          params={morphologyParams}
+          onChangeEyeShape={onChangeEyeShape}
+          onFocusFace={onFocusFace}
+        />
       )}
 
       {/* 2D. Calibrated Eye Packs & Heterochromia */}

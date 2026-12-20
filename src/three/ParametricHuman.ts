@@ -237,42 +237,52 @@ function attachMakeHumanExpressionMorphs(
   assets: MakeHumanAssetData,
   geo: THREE.BufferGeometry,
   globalToLocal: Map<number, number>,
-  scaleH: number
+  scaleH: number,
+  eyeCenterY: number
 ): Record<string, number> {
   const posAttr = geo.attributes.position as THREE.BufferAttribute;
   const count = posAttr.count;
   const invQuant = 1 / assets.quantScale;
 
-  const exprDefs: Array<[string, string, number]> = [
-    ['blink', 'expr_blink', 1.05],
-    ['jaw_open', 'expr_jaw_open', 1.15],
-    ['smile', 'expr_smile', 1.05],
-    ['frown_anger', 'expr_frown', 1.10],
-    ['surprise', 'expr_surprise', 1.05],
-    ['sneer', 'expr_sneer', 1.10],
+  const exprDefs: Array<{ key: string; targetKey: string; amp: number; upperFaceOnly?: boolean }> = [
+    { key: 'blink', targetKey: 'expr_blink', amp: 1.05 },
+    { key: 'jaw_open', targetKey: 'expr_jaw_open', amp: 1.15 },
+    { key: 'smile', targetKey: 'expr_smile', amp: 1.05 },
+    { key: 'frown_anger', targetKey: 'expr_frown', amp: 1.10 },
+    { key: 'brow_tension', targetKey: 'expr_frown', amp: 1.30, upperFaceOnly: true },
+    { key: 'surprise', targetKey: 'expr_surprise', amp: 1.05 },
+    { key: 'sneer', targetKey: 'expr_sneer', amp: 1.10 },
   ];
 
   const morphPositions: THREE.BufferAttribute[] = [];
   const dict: Record<string, number> = {};
 
   for (let m = 0; m < exprDefs.length; m++) {
-    const [exprKey, targetKey, amp] = exprDefs[m];
+    const def = exprDefs[m];
     const arr = new Float32Array(posAttr.array);
-    const t = assets.targets[targetKey];
+    const t = assets.targets[def.targetKey];
     if (t) {
-      const s = invQuant * scaleH * amp;
+      const s = invQuant * scaleH * def.amp;
       for (let i = 0; i < t.count; i++) {
         const lVi = globalToLocal.get(t.indices[i]);
         if (lVi === undefined || lVi >= count) continue;
-        arr[lVi * 3] += t.deltas[i * 3] * s;
-        arr[lVi * 3 + 1] += t.deltas[i * 3 + 1] * s;
-        arr[lVi * 3 + 2] += t.deltas[i * 3 + 2] * s;
+        let mask = 1.0;
+        if (def.upperFaceOnly) {
+          const vy = posAttr.getY(lVi);
+          const lo = eyeCenterY - 0.004 * scaleH;
+          const hi = eyeCenterY + 0.008 * scaleH;
+          mask = smoothstep(lo, hi, vy);
+          if (mask <= 0.001) continue;
+        }
+        arr[lVi * 3] += t.deltas[i * 3] * s * mask;
+        arr[lVi * 3 + 1] += t.deltas[i * 3 + 1] * s * mask;
+        arr[lVi * 3 + 2] += t.deltas[i * 3 + 2] * s * mask;
       }
     }
     const attr = new THREE.Float32BufferAttribute(arr, 3);
-    attr.name = exprKey;
+    attr.name = def.key;
     morphPositions.push(attr);
-    dict[exprKey] = m;
+    dict[def.key] = m;
   }
 
   geo.morphAttributes.position = morphPositions;
@@ -289,7 +299,8 @@ function paintMakeHumanBodyVertexColors(
   geo: THREE.BufferGeometry,
   mp: MorphologyParams,
   evalState: ReturnType<typeof evaluateMakeHumanMorphology>,
-  assets: MakeHumanAssetData
+  assets: MakeHumanAssetData,
+  skipPaintedBrows = false
 ): void {
   const posAttr = geo.attributes.position as THREE.BufferAttribute;
   const count = posAttr.count;
@@ -420,17 +431,19 @@ function paintMakeHumanBodyVertexColors(
         if (lipW > 0.01) tmp.lerp(lipCol, lipW * 0.72);
       }
 
-      // Eyebrow arch subtle graphic tint above each eye
-      const browY = (eyeL[1] + eyeR[1]) * 0.5 + 0.023 * (h / 1.72);
-      if (z > eyeL[2] - 0.015 && Math.abs(y - browY) < 0.016) {
-        const eyeX = Math.abs(eyeL[0]);
-        const bDx = (absX - eyeX * 1.04) / (0.025 * (h / 1.72));
-        // Slight natural arch curve
-        const archOffset = (1 - bDx * bDx) * 0.0035 * (h / 1.72);
-        const bDy = (y - (browY + archOffset)) / (0.0062 * (h / 1.72));
-        const bDist = Math.hypot(bDx, bDy);
-        const browW = (1 - smoothstep(0.45, 1.0, bDist)) * smoothstep(eyeL[2] - 0.01, eyeL[2] + 0.005, z);
-        if (browW > 0.01) tmp.lerp(browCol, browW * 0.85);
+      // Eyebrow arch subtle graphic tint above each eye (ONLY when no 3D eyebrow mesh asset is equipped)
+      if (!skipPaintedBrows) {
+        const browY = (eyeL[1] + eyeR[1]) * 0.5 + 0.023 * (h / 1.72);
+        if (z > eyeL[2] - 0.015 && Math.abs(y - browY) < 0.016) {
+          const eyeX = Math.abs(eyeL[0]);
+          const bDx = (absX - eyeX * 1.04) / (0.025 * (h / 1.72));
+          // Slight natural arch curve
+          const archOffset = (1 - bDx * bDx) * 0.0035 * (h / 1.72);
+          const bDy = (y - (browY + archOffset)) / (0.0062 * (h / 1.72));
+          const bDist = Math.hypot(bDx, bDy);
+          const browW = (1 - smoothstep(0.45, 1.0, bDist)) * smoothstep(eyeL[2] - 0.01, eyeL[2] + 0.005, z);
+          if (browW > 0.01) tmp.lerp(browCol, browW * 0.85);
+        }
       }
     }
 
@@ -572,6 +585,8 @@ export function buildParametricHuman(
 
   rootGroup.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bonesList);
+  skeleton.calculateInverses();
+  const identityBindMatrix = new THREE.Matrix4().identity();
 
   const styledMeshes: BuiltCharacterRig['styledMeshes'] = [];
   const outlineMeshes: THREE.Mesh[] = [];
@@ -607,9 +622,17 @@ export function buildParametricHuman(
     }
   }
 
+  const hasEquippedEyebrows = equippedMhAssets.some((a) => a.slot === 'eyebrows');
+  const eyeCenterY = (evalState.eyeLeftWorld[1] + evalState.eyeRightWorld[1]) * 0.5;
   const bodyPart = extractPartGeometry(assets, evalState.positions, bodyIndices, false);
-  paintMakeHumanBodyVertexColors(bodyPart.geometry, mp, evalState, assets);
-  const bodyMorphDict = attachMakeHumanExpressionMorphs(assets, bodyPart.geometry, bodyPart.globalToLocal, scaleH);
+  paintMakeHumanBodyVertexColors(bodyPart.geometry, mp, evalState, assets, hasEquippedEyebrows);
+  const bodyMorphDict = attachMakeHumanExpressionMorphs(
+    assets,
+    bodyPart.geometry,
+    bodyPart.globalToLocal,
+    scaleH,
+    eyeCenterY
+  );
 
   const baseBodyPositions = new Float32Array(
     (bodyPart.geometry.attributes.position as THREE.BufferAttribute).array
@@ -619,7 +642,7 @@ export function buildParametricHuman(
   bodyMesh.name = 'body_sculpted';
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
-  bodyMesh.bind(skeleton);
+  bodyMesh.bind(skeleton, identityBindMatrix);
   bodyMesh.updateMorphTargets();
   rootGroup.add(bodyMesh);
   styledMeshes.push({ mesh: bodyMesh, baseHex: '#FFFFFF', slotTag: 'body_sculpted' });
@@ -627,7 +650,7 @@ export function buildParametricHuman(
   const bodyOutline = new THREE.SkinnedMesh(bodyPart.geometry, bodyOutlineMat);
   bodyOutline.name = 'body_outline';
   bodyOutline.visible = uniforms.outlineThickness > 0.0005;
-  bodyOutline.bind(skeleton);
+  bodyOutline.bind(skeleton, identityBindMatrix);
   bodyOutline.updateMorphTargets();
   rootGroup.add(bodyOutline);
   outlineMeshes.push(bodyOutline);
@@ -661,20 +684,26 @@ export function buildParametricHuman(
     });
     const eyeMesh = new THREE.SkinnedMesh(eyePart.geometry, eyeMat);
     eyeMesh.name = eyeSide;
-    eyeMesh.bind(skeleton);
+    eyeMesh.bind(skeleton, identityBindMatrix);
     rootGroup.add(eyeMesh);
   }
 
   // 5. Build Real Sculpted Eyelashes (with synced blink morph target!)
   const lashPart = extractPartGeometry(assets, evalState.positions, assets.parts.lashes, false);
-  const lashMorphDict = attachMakeHumanExpressionMorphs(assets, lashPart.geometry, lashPart.globalToLocal, scaleH);
+  const lashMorphDict = attachMakeHumanExpressionMorphs(
+    assets,
+    lashPart.geometry,
+    lashPart.globalToLocal,
+    scaleH,
+    eyeCenterY
+  );
   const lashMat = new THREE.MeshBasicMaterial({
     color: '#110E14',
     side: THREE.DoubleSide,
   });
   const lashMesh = new THREE.SkinnedMesh(lashPart.geometry, lashMat);
   lashMesh.name = 'eyelashes';
-  lashMesh.bind(skeleton);
+  lashMesh.bind(skeleton, identityBindMatrix);
   lashMesh.updateMorphTargets();
   rootGroup.add(lashMesh);
 
@@ -687,7 +716,7 @@ export function buildParametricHuman(
   });
   const teethMesh = new THREE.SkinnedMesh(teethPart.geometry, teethMat);
   teethMesh.name = 'teeth';
-  teethMesh.bind(skeleton);
+  teethMesh.bind(skeleton, identityBindMatrix);
   rootGroup.add(teethMesh);
 
   // 7. Attach Stylized Hair Library ONLY if no real MakeHuman Community hair .mhclo is equipped
@@ -722,9 +751,10 @@ export function buildParametricHuman(
     headBone.add(skullPivot);
   }
 
-  // 7b. Attach real MakeHuman Community .mhclo clothes, hairstyles, beards & accessories fitted 1:1 to morphed mesh + 53-bone skeleton
+  // 7b. Attach real MakeHuman Community .mhclo clothes, hairstyles, eyebrows, beards & accessories fitted 1:1 to morphed mesh + 53-bone skeleton
   const fitReports: Record<number, FittedAssetReport> = {};
   const distortionAlertMeshes: THREE.Mesh[] = [];
+  const facialMorphAccessories: Array<{ mesh: THREE.SkinnedMesh; dict: Record<string, number> }> = [];
   for (const eq of equippedMhAssets) {
     try {
       const { mesh: clothMesh, report } = buildFittedMhCloSkinnedMesh(
@@ -740,6 +770,10 @@ export function buildParametricHuman(
       );
       fitReports[eq.nid] = report;
       rootGroup.add(clothMesh);
+      const clothMorphDict = clothMesh.userData.morphDict as Record<string, number> | undefined;
+      if (clothMorphDict) {
+        facialMorphAccessories.push({ mesh: clothMesh, dict: clothMorphDict });
+      }
       const outMesh = clothMesh.userData.outlineMesh as THREE.Mesh | undefined;
       if (outMesh) {
         rootGroup.add(outMesh);
@@ -754,13 +788,14 @@ export function buildParametricHuman(
     }
   }
 
-  // 8. Real-time GPU Facial Expression Driver (drives MakeHuman sculpted morph targets!)
+  // 8. Real-time GPU Facial Expression Driver (drives MakeHuman sculpted morph targets on body, lashes, eyebrows & beard!)
   const applyExpressions = (expr: FacialExpressionWeights) => {
     const weights: Record<string, number> = {
       blink: clamp(expr.blink || 0, 0, 1),
       jaw_open: clamp(expr.jaw_open || 0, 0, 1),
       smile: clamp(expr.smile || 0, 0, 1),
       frown_anger: clamp(expr.frown_anger || 0, 0, 1),
+      brow_tension: clamp(expr.brow_tension ?? 0, 0, 1),
       surprise: clamp(expr.surprise || 0, 0, 1),
       sneer: clamp(expr.sneer || 0, 0, 1),
     };
@@ -779,6 +814,9 @@ export function buildParametricHuman(
     setInf(bodyMesh, bodyMorphDict);
     setInf(bodyOutline, bodyMorphDict);
     setInf(lashMesh, lashMorphDict);
+    for (const acc of facialMorphAccessories) {
+      setInf(acc.mesh, acc.dict);
+    }
   };
 
   applyExpressions(initialExpressions);

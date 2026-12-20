@@ -9,6 +9,7 @@ import {
 
 export type MakeHumanSlot =
   | 'hair'
+  | 'eyebrows'
   | 'top'
   | 'outerwear'
   | 'bottom'
@@ -281,8 +282,14 @@ export function buildFittedMhCloSkinnedMesh(
   let outOfRangeBindings = 0;
   let checkedPenetrationVerts = 0;
   let penetratingVerts = 0;
+  const isEyebrows = equipped.slot === 'eyebrows';
+  const headBoneIdx = Math.max(
+    0,
+    mhAssets.bones.findIndex((b) => b.name === 'Head')
+  );
   const checkPenetration =
     equipped.slot !== 'hair' &&
+    equipped.slot !== 'eyebrows' &&
     equipped.slot !== 'accessory' &&
     equipped.slot !== 'hat' &&
     !parsed.hasAlpha;
@@ -344,33 +351,39 @@ export function buildFittedMhCloSkinnedMesh(
       }
     }
 
-    // Interpolate top-4 bone weights from (v0, v1, v2)
-    weightAccum.clear();
-    const triple: Array<[number, number]> = [
-      [v0, Math.max(0.001, Math.abs(w0))],
-      [v1, Math.max(0.001, Math.abs(w1))],
-      [v2, Math.max(0.001, Math.abs(w2))],
-    ];
-    for (const [bv, bw] of triple) {
-      const sOff = bv * 4;
-      for (let k = 0; k < 4; k++) {
-        const wByte = baseSkinW[sOff + k];
-        if (wByte === 0) continue;
-        const bIdx = baseSkinIdx[sOff + k];
-        weightAccum.set(bIdx, (weightAccum.get(bIdx) || 0) + (wByte / 255) * bw);
-      }
-    }
-
-    const sorted = [...weightAccum.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const sum = sorted.reduce((acc, p) => acc + p[1], 0);
-    if (sum > 0.0001) {
-      for (let k = 0; k < sorted.length; k++) {
-        clothSkinIdx[i * 4 + k] = sorted[k][0];
-        clothSkinW[i * 4 + k] = sorted[k][1] / sum;
-      }
+    if (isEyebrows) {
+      // Eyebrows bind strictly to Head bone (weight 1.0) inside the same shared skeleton
+      clothSkinIdx[i * 4 + 0] = headBoneIdx;
+      clothSkinW[i * 4 + 0] = 1.0;
     } else {
-      clothSkinIdx[i * 4] = 1; // Hips fallback
-      clothSkinW[i * 4] = 1;
+      // Interpolate top-4 bone weights from (v0, v1, v2)
+      weightAccum.clear();
+      const triple: Array<[number, number]> = [
+        [v0, Math.max(0.001, Math.abs(w0))],
+        [v1, Math.max(0.001, Math.abs(w1))],
+        [v2, Math.max(0.001, Math.abs(w2))],
+      ];
+      for (const [bv, bw] of triple) {
+        const sOff = bv * 4;
+        for (let k = 0; k < 4; k++) {
+          const wByte = baseSkinW[sOff + k];
+          if (wByte === 0) continue;
+          const bIdx = baseSkinIdx[sOff + k];
+          weightAccum.set(bIdx, (weightAccum.get(bIdx) || 0) + (wByte / 255) * bw);
+        }
+      }
+
+      const sorted = [...weightAccum.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = sorted.reduce((acc, p) => acc + p[1], 0);
+      if (sum > 0.0001) {
+        for (let k = 0; k < sorted.length; k++) {
+          clothSkinIdx[i * 4 + k] = sorted[k][0];
+          clothSkinW[i * 4 + k] = sorted[k][1] / sum;
+        }
+      } else {
+        clothSkinIdx[i * 4] = 1; // Hips fallback
+        clothSkinW[i * 4] = 1;
+      }
     }
   }
 
@@ -413,7 +426,9 @@ export function buildFittedMhCloSkinnedMesh(
         ? 0.0018
         : equipped.slot === 'footwear' || equipped.slot === 'gloves'
           ? 0.0016
-          : 0.0006;
+          : equipped.slot === 'eyebrows'
+            ? 0.0008
+            : 0.0006;
 
   if (layerLift > 0) {
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
@@ -427,6 +442,79 @@ export function buildFittedMhCloSkinnedMesh(
       );
     }
     posAttr.needsUpdate = true;
+  }
+
+  // 4b. Transfer facial expression morph targets via barycentric .mhclo bindings for eyebrows & facial_hair
+  // so 3D eyebrows and beards deform in exact lockstep with the forehead/jaw during expressions!
+  let attachedMorphDict: Record<string, number> | null = null;
+  if (equipped.slot === 'eyebrows' || equipped.slot === 'facial_hair') {
+    const scaleH = evalState.totalHeight / 1.666;
+    const invQuant = 1 / mhAssets.quantScale;
+    const eyeCenterY = (evalState.eyeLeftWorld[1] + evalState.eyeRightWorld[1]) * 0.5;
+    const basePosAttr = geo.attributes.position as THREE.BufferAttribute;
+
+    const exprDefs: Array<{ key: string; targetKey: string; amp: number; upperFaceOnly?: boolean }> = [
+      { key: 'blink', targetKey: 'expr_blink', amp: 1.05 },
+      { key: 'jaw_open', targetKey: 'expr_jaw_open', amp: 1.15 },
+      { key: 'smile', targetKey: 'expr_smile', amp: 1.05 },
+      { key: 'frown_anger', targetKey: 'expr_frown', amp: 1.10 },
+      { key: 'brow_tension', targetKey: 'expr_frown', amp: 1.30, upperFaceOnly: true },
+      { key: 'surprise', targetKey: 'expr_surprise', amp: 1.05 },
+      { key: 'sneer', targetKey: 'expr_sneer', amp: 1.10 },
+    ];
+
+    const morphPositions: THREE.BufferAttribute[] = [];
+    const dict: Record<string, number> = {};
+    const denseDelta = new Float32Array(maxBaseV * 3);
+
+    for (let m = 0; m < exprDefs.length; m++) {
+      const def = exprDefs[m];
+      denseDelta.fill(0);
+      const t = mhAssets.targets[def.targetKey];
+      if (t) {
+        const s = invQuant * scaleH * def.amp;
+        for (let i = 0; i < t.count; i++) {
+          const bVi = t.indices[i];
+          if (bVi >= maxBaseV) continue;
+          let mask = 1.0;
+          if (def.upperFaceOnly) {
+            const vy = basePos[bVi * 3 + 1];
+            const lo = eyeCenterY - 0.004 * scaleH;
+            const hi = eyeCenterY + 0.008 * scaleH;
+            const u = Math.max(0, Math.min(1, (vy - lo) / Math.max(1e-5, hi - lo)));
+            mask = u * u * (3 - 2 * u);
+            if (mask <= 0.001) continue;
+          }
+          denseDelta[bVi * 3 + 0] = t.deltas[i * 3 + 0] * s * mask;
+          denseDelta[bVi * 3 + 1] = t.deltas[i * 3 + 1] * s * mask;
+          denseDelta[bVi * 3 + 2] = t.deltas[i * 3 + 2] * s * mask;
+        }
+      }
+
+      const arr = new Float32Array(basePosAttr.array);
+      for (let r = 0; r < renderCount; r++) {
+        const ci = parsed.faceClothVertIdx[r];
+        const o = ci * 9;
+        const v0 = safeBaseIdx(bArr[o + 0], maxBaseV);
+        const v1 = safeBaseIdx(bArr[o + 1], maxBaseV);
+        const v2 = safeBaseIdx(bArr[o + 2], maxBaseV);
+        const w0 = bArr[o + 3];
+        const w1 = bArr[o + 4];
+        const w2 = bArr[o + 5];
+        arr[r * 3 + 0] += denseDelta[v0 * 3 + 0] * w0 + denseDelta[v1 * 3 + 0] * w1 + denseDelta[v2 * 3 + 0] * w2;
+        arr[r * 3 + 1] += denseDelta[v0 * 3 + 1] * w0 + denseDelta[v1 * 3 + 1] * w1 + denseDelta[v2 * 3 + 1] * w2;
+        arr[r * 3 + 2] += denseDelta[v0 * 3 + 2] * w0 + denseDelta[v1 * 3 + 2] * w1 + denseDelta[v2 * 3 + 2] * w2;
+      }
+
+      const attr = new THREE.Float32BufferAttribute(arr, 3);
+      attr.name = def.key;
+      morphPositions.push(attr);
+      dict[def.key] = m;
+    }
+
+    geo.morphAttributes.position = morphPositions;
+    geo.morphTargetsRelative = false;
+    attachedMorphDict = dict;
   }
 
   // 5. Evaluate live post-fit geometry diagnostics on the final fitted mesh!
@@ -618,16 +706,22 @@ export function buildFittedMhCloSkinnedMesh(
   mesh.userData.fitReport = report;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.bind(skeleton);
+  const identityBindMatrix = new THREE.Matrix4().identity();
+  mesh.bind(skeleton, identityBindMatrix);
+  if (attachedMorphDict) {
+    mesh.updateMorphTargets();
+    mesh.morphTargetDictionary = { ...attachedMorphDict };
+    mesh.userData.morphDict = attachedMorphDict;
+  }
   styledMeshes.push({ mesh, baseHex: activeHex, slotTag: `mhclo_${equipped.nid}` });
 
-  // Clean stylized outline for garments (skip thick back-face hull on delicate alpha-card hair)
-  if (!parsed.hasAlpha && equipped.slot !== 'hair') {
+  // Clean stylized outline for garments (skip thick back-face hull on delicate alpha-card hair & eyebrows)
+  if (!parsed.hasAlpha && equipped.slot !== 'hair' && equipped.slot !== 'eyebrows') {
     const outMat = createOutlineMaterial(uniforms, 0.20);
     const out = new THREE.SkinnedMesh(geo, outMat);
     out.name = `mhclo_outline_${equipped.nid}`;
     out.visible = uniforms.outlineThickness > 0.0005;
-    out.bind(skeleton);
+    out.bind(skeleton, identityBindMatrix);
     outlineMeshes.push(out);
     mesh.userData.outlineMesh = out;
   }
@@ -646,7 +740,7 @@ export function buildFittedMhCloSkinnedMesh(
     alertMesh.userData.isDistortionAlert = true;
     alertMesh.userData.mhNid = equipped.nid;
     alertMesh.renderOrder = 15;
-    alertMesh.bind(skeleton);
+    alertMesh.bind(skeleton, identityBindMatrix);
     mesh.userData.distortionAlertMesh = alertMesh;
   }
 

@@ -28,6 +28,10 @@ import {
   findEyePreset,
   irisDiscPctToPx1024,
 } from './eyeMaterialPacks.ts';
+import {
+  buildActiveMpfbEyeTargets,
+  findEyeShapePreset,
+} from './eyeShapePresets.ts';
 import { buildMpfbMorphologyMapping } from './mpfbMorphologyMap.ts';
 import {
   buildGodotNoirShaderMarkdownSection,
@@ -64,6 +68,7 @@ const MAKEHUMAN_COMMUNITY_BASE_URL = 'https://www.makehumancommunity.org';
 
 const SLOT_LABELS_PT: Record<MakeHumanSlot, string> = {
   hair: 'Cabelo / Penteado',
+  eyebrows: 'Sobrancelhas',
   outerwear: 'Casaco / Jaqueta',
   top: 'Blusa / Camisa',
   bottom: 'Calça / Saia',
@@ -417,6 +422,29 @@ export function buildCharacterBlueprintMarkdown(input: CharacterMarkdownExportIn
   );
   lines.push('');
 
+  const eyeShapePreset = findEyeShapePreset(mp.eye_shape_preset);
+  const activeEyeTargets = buildActiveMpfbEyeTargets(mp);
+  lines.push('### 2.1 Formato dos Olhos (Targets Oficiais MakeHuman CC0 — `eyes/*.target`)');
+  lines.push('');
+  lines.push(
+    `- **Preset de Formato dos Olhos:** **${
+      mp.eye_shape_preset === 'custom' ? 'Personalizado (MakeHuman)' : eyeShapePreset.label
+    }** (\`${mp.eye_shape_preset || 'default'}\`)`
+  );
+  if (activeEyeTargets.length > 0) {
+    lines.push('');
+    lines.push('| Controle | Targets MakeHuman / MPFB2 (L/R) | Peso |');
+    lines.push('| :--- | :--- | :--- |');
+    for (const et of activeEyeTargets) {
+      lines.push(
+        `| ${et.labelPt} (\`${et.studioKey}\`) | \`${et.targetPair[0]}\`, \`${et.targetPair[1]}\` | \`${et.weight.toFixed(3)}\` |`
+      );
+    }
+  } else {
+    lines.push('- _Usando formato padrão neutro do MakeHuman (todos os deltas `eyes/*.target` em `0.000`)._');
+  }
+  lines.push('');
+
   // 3. Hair / Hairstyle
   lines.push('## 3. Cabelo / Penteado');
   lines.push('');
@@ -652,7 +680,7 @@ export function buildCharacterBlueprintMarkdown(input: CharacterMarkdownExportIn
   lines.push('## 8. Expressões Faciais, Iluminação & Animações');
   lines.push('');
   lines.push(
-    `- **Expressões Faciais:** Piscar \`${fmtNum(expr.blink)}\` · Boca Aberta \`${fmtNum(expr.jaw_open)}\` · Sorriso \`${fmtNum(expr.smile)}\` · Raiva/Tensão \`${fmtNum(expr.frown_anger)}\` · Susto \`${fmtNum(expr.surprise)}\` · Sorriso Irônico \`${fmtNum(expr.sneer)}\``
+    `- **Expressões Faciais:** Piscar \`${fmtNum(expr.blink)}\` · Tensão Sobrancelhas \`${fmtNum(expr.brow_tension ?? 0.35)}\` · Raiva/Testa Franzida \`${fmtNum(expr.frown_anger)}\` · Boca Aberta \`${fmtNum(expr.jaw_open)}\` · Sorriso Irônico \`${fmtNum(expr.sneer)}\` · Sorriso \`${fmtNum(expr.smile)}\` · Surpresa \`${fmtNum(expr.surprise)}\``
   );
   lines.push(
     `- **Iluminação da Cena (Preview):** Azimute \`${sceneLight.azimuthDeg}°\` · Elevação \`${sceneLight.elevationDeg}°\` · Intensidade \`${fmtNum(sceneLight.intensity)}\` · Cor \`${fmtHex(sceneLight.color)}\` · Ambiente \`${fmtNum(sceneLight.ambientIntensity)}\``
@@ -742,6 +770,21 @@ export function buildCharacterBlueprintMarkdown(input: CharacterMarkdownExportIn
           texture: rightEyePreset.fileName,
           mhmat: rightEyePreset.mhmatFile,
           hex: fmtHex(mp.eye_right_hex),
+        },
+        shape: {
+          preset: mp.eye_shape_preset || 'default',
+          eye_opening: Number((mp.eye_opening ?? 0).toFixed(3)),
+          eye_upper_lid: Number((mp.eye_upper_lid ?? 0).toFixed(3)),
+          eye_lower_lid: Number((mp.eye_lower_lid ?? 0).toFixed(3)),
+          eye_outer_corner: Number((mp.eye_outer_corner ?? 0).toFixed(3)),
+          eye_inner_corner: Number((mp.eye_inner_corner ?? 0).toFixed(3)),
+          eye_epicanthus: Number((mp.eye_epicanthus ?? 0).toFixed(3)),
+          eye_fold_height: Number((mp.eye_fold_height ?? 0).toFixed(3)),
+          eye_fold_shape: Number((mp.eye_fold_shape ?? 0).toFixed(3)),
+          eye_depth: Number((mp.eye_depth ?? 0).toFixed(3)),
+          eye_bags: Number((mp.eye_bags ?? 0).toFixed(3)),
+          eye_vertical_pos: Number((mp.eye_vertical_pos ?? 0).toFixed(3)),
+          mpfb2_targets: activeEyeTargets,
         },
       },
       hair: mhHairAsset

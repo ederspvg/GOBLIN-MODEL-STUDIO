@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import type {
   AnimationClipName,
+  FacialExpressionClipName,
   FacialExpressionWeights,
   MorphologyParams,
   ProjectFullState,
@@ -25,7 +26,12 @@ import {
   updateStyledMaterialUniforms,
   type ViewportLightingConfig,
 } from '../three/ShadersGLSL';
-import { bakeAnimationsToThreeClips, exportObjectToGlbBytes } from '../three/GlbExportHelper';
+import {
+  bakeAnimationsToThreeClips,
+  exportObjectToGlbBytes,
+  exportRigToGodotGlbBytes,
+  type GodotGlbExportStats,
+} from '../three/GlbExportHelper';
 import { applyClaySculptStroke, cloneSculptDeltas } from '../three/SculptEngine';
 import { getCachedMakeHumanAssets, loadMakeHumanAssets } from '../three/MakeHumanLoader';
 import {
@@ -36,6 +42,10 @@ import type { EquippedMakeHumanAsset, FittedAssetReport } from '../three/MhCloFi
 import { applyBvhClipToRig, type ParsedBvhClip } from '../three/MakeHumanBvhRetargeter';
 import { getAnimationMeta } from '../three/GameActionAnimations';
 import { syncPreviewPropOnRig } from '../three/HeldPropPreview';
+import {
+  evaluateFacialExpressionClip,
+  STERN_NEUTRAL_EXPRESSION,
+} from '../three/FacialExpressionClips';
 
 export type LightingMood = 'studio' | 'clay' | 'noir_night';
 
@@ -87,7 +97,11 @@ function buildViewportLightingConfig(
 }
 
 export interface Viewport3DHandle {
-  exportGlbBundle: () => Promise<{ riggedBytes: Uint8Array | null; showcaseBytes: Uint8Array | null }>;
+  exportGlbBundle: (options?: { decimateTo15k?: boolean }) => Promise<{
+    riggedBytes: Uint8Array | null;
+    showcaseBytes: Uint8Array | null;
+    stats?: GodotGlbExportStats | null;
+  }>;
   resetCamera: () => void;
   focusFace: () => void;
   focusFullBody: () => void;
@@ -100,6 +114,7 @@ interface Viewport3DProps {
   shaderUniforms: ShaderUniformsConfig;
   activeClip: AnimationClipName;
   activeBvhClip?: ParsedBvhClip | null;
+  activeFacialClip?: FacialExpressionClipName | null;
   isPlaying: boolean;
   playbackSpeed?: number;
   showPreviewProps?: boolean;
@@ -143,6 +158,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
     shaderUniforms,
     activeClip,
     activeBvhClip = null,
+    activeFacialClip = null,
     isPlaying,
     playbackSpeed = 1.0,
     showPreviewProps = true,
@@ -242,16 +258,22 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const animStateRef = useRef({
     activeClip,
     activeBvhClip,
+    activeFacialClip,
     isPlaying,
     playbackSpeed,
     showPreviewProps,
     exportAnimationIds,
     simTime: 0,
+    facialSimTime: 0,
     expressions: facialExpressions,
     isSculptingMode: sculptBrush.mode !== 'orbit',
   });
+  if (animStateRef.current.activeFacialClip !== activeFacialClip) {
+    animStateRef.current.facialSimTime = 0;
+  }
   animStateRef.current.activeClip = activeClip;
   animStateRef.current.activeBvhClip = activeBvhClip;
+  animStateRef.current.activeFacialClip = activeFacialClip;
   animStateRef.current.isPlaying = isPlaying;
   animStateRef.current.playbackSpeed = playbackSpeed;
   animStateRef.current.showPreviewProps = showPreviewProps;
@@ -262,9 +284,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
   const lastCameraContextRef = useRef<string>('');
 
   useImperativeHandle(ref, () => ({
-    async exportGlbBundle() {
+    async exportGlbBundle(options?: { decimateTo15k?: boolean }) {
       const target = subjectRootRef.current;
-      if (!target) return { riggedBytes: null, showcaseBytes: null };
+      if (!target) return { riggedBytes: null, showcaseBytes: null, stats: null };
 
       // Temporarily detach test preview props & hide distortion alert wireframes so exported Godot GLB stays 100% clean
       for (const entry of rigsRef.current) {
@@ -276,6 +298,15 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
 
       const firstEntry = rigsRef.current[0];
       const st = animStateRef.current;
+      const savedRigPoses = rigsRef.current.map((entry) => {
+        const uniqueBones = Array.from(new Set(Object.values(entry.rig.bonesMap)));
+        return {
+          entry,
+          bones: uniqueBones,
+          quats: uniqueBones.map((b) => b.quaternion.clone()),
+          hipPos: entry.rig.bonesMap.Hips ? entry.rig.bonesMap.Hips.position.clone() : null,
+        };
+      });
       try {
         const bakedClips = firstEntry
           ? bakeAnimationsToThreeClips(
@@ -287,16 +318,50 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
             )
           : [];
 
-        const firstRigRoot = firstEntry?.rig.rootGroup || target;
-        const riggedBytes = await exportObjectToGlbBytes(firstRigRoot, bakedClips);
-        const showcaseBytes =
-          rigsRef.current.length > 1
-            ? await exportObjectToGlbBytes(target, bakedClips)
-            : riggedBytes;
+        let riggedBytes: Uint8Array | null = null;
+        let stats: GodotGlbExportStats | null = null;
 
-        return { riggedBytes, showcaseBytes };
+        if (firstEntry) {
+          const exported = await exportRigToGodotGlbBytes(
+            firstEntry.rig,
+            firstEntry.baseHipY,
+            bakedClips,
+            {
+              equippedMhAssets: equippedMhAssetsRef.current,
+              decimateTargetTris: options?.decimateTo15k ? 15000 : null,
+            }
+          );
+          riggedBytes = exported.bytes;
+          stats = exported.stats;
+        } else {
+          riggedBytes = await exportObjectToGlbBytes(target, bakedClips);
+        }
+
+        // Only emit a separate multi-kit showcase GLB when multiple outfit kits are staged side-by-side
+        let showcaseBytes: Uint8Array | null = null;
+        if (rigsRef.current.length > 1) {
+          for (const saved of savedRigPoses) {
+            for (const b of saved.bones) {
+              b.quaternion.identity();
+              b.rotation.set(0, 0, 0);
+            }
+            if (saved.entry.rig.bonesMap.Hips) {
+              saved.entry.rig.bonesMap.Hips.position.set(0, saved.entry.baseHipY, 0);
+            }
+            saved.entry.rig.rootGroup.updateMatrixWorld(true);
+          }
+          showcaseBytes = await exportObjectToGlbBytes(target, bakedClips);
+        }
+
+        return { riggedBytes, showcaseBytes, stats };
       } finally {
-        // Restore test preview props & alert overlay visibility in live viewport
+        // Restore live viewport bone transforms, preview props & alert overlays
+        for (const saved of savedRigPoses) {
+          saved.bones.forEach((b, idx) => b.quaternion.copy(saved.quats[idx]));
+          if (saved.entry.rig.bonesMap.Hips && saved.hipPos) {
+            saved.entry.rig.bonesMap.Hips.position.copy(saved.hipPos);
+          }
+        }
         const activeProp = st.activeBvhClip ? 'none' : getAnimationMeta(st.activeClip).prop;
         for (const entry of rigsRef.current) {
           syncPreviewPropOnRig(entry.rig.bonesMap, activeProp, st.showPreviewProps);
@@ -652,8 +717,23 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
       if (st.isPlaying && !st.isSculptingMode) {
         st.simTime += dt * st.playbackSpeed;
       }
+      if (st.activeFacialClip && !st.isSculptingMode) {
+        st.facialSimTime += dt * Math.max(0.5, st.playbackSpeed);
+      }
 
       const effectiveClip: AnimationClipName = st.isSculptingMode ? 'T_Pose' : st.activeClip;
+
+      const evaluateActiveFacialOverride = (): FacialExpressionWeights | null => {
+        if (!st.activeFacialClip) return null;
+        // For punctual Blink, cycle every 1.4s in live preview so repeated blinks are easy to inspect
+        const evalTime =
+          st.activeFacialClip === 'Blink' ? st.facialSimTime % 1.4 : st.facialSimTime;
+        return evaluateFacialExpressionClip(
+          st.activeFacialClip,
+          evalTime,
+          STERN_NEUTRAL_EXPRESSION
+        );
+      };
 
       for (const entry of rigsRef.current) {
         if (st.isSculptingMode) {
@@ -673,7 +753,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
             entry.baseHipY,
             true
           );
-          entry.rig.applyExpressions(st.expressions);
+          entry.rig.applyExpressions(evaluateActiveFacialOverride() ?? st.expressions);
         } else {
           applyProceduralAnimationPose(
             entry.rig.bonesMap,
@@ -682,12 +762,15 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
             entry.baseHipY,
             entry.rig.isMakeHumanRig ?? true
           );
-          const animExpr = computeAnimatedExpressions(
-            st.expressions,
-            effectiveClip,
-            st.simTime,
-            st.isPlaying
-          );
+          const facialOverride = evaluateActiveFacialOverride();
+          const animExpr =
+            facialOverride ??
+            computeAnimatedExpressions(
+              st.expressions,
+              effectiveClip,
+              st.simTime,
+              st.isPlaying
+            );
           entry.rig.applyExpressions(animExpr);
         }
       }
@@ -907,7 +990,9 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(function
         }
 
         // Only attach legacy primitive outfit cylinders when no real MakeHuman .mhclo clothes are equipped
-        const hasRealMhClothes = equippedMhAssetsRef.current.some((a) => a.slot !== 'hair');
+        const hasRealMhClothes = equippedMhAssetsRef.current.some(
+          (a) => a.slot !== 'hair' && a.slot !== 'eyebrows' && a.slot !== 'facial_hair'
+        );
         if (isSideBySide) {
           const offsetX = (i - (instanceCount - 1) / 2) * spacing;
           rig.rootGroup.position.x = offsetX;

@@ -1,12 +1,361 @@
+import * as THREE from 'three';
 import type { AnimationClipName, FacialExpressionWeights } from '../types/character';
 import type { BonesMap } from './ParametricHuman';
 import {
   applyExtendedGameAnimation,
   GAME_ANIMATION_CATALOG,
 } from './GameActionAnimations';
+import { applyTwoHandedClipIK } from './TwoHandedArmIK';
 
 export const ANIMATION_CLIPS: Array<{ id: AnimationClipName; label: string }> =
   GAME_ANIMATION_CATALOG.map((item) => ({ id: item.id, label: item.label }));
+
+// Reusable scratch objects (zero per-frame GC allocation)
+const _vecDown = new THREE.Vector3(0, -1, 0);
+const _tmpV1 = new THREE.Vector3();
+const _tmpV2 = new THREE.Vector3();
+const _tmpEuler = new THREE.Euler();
+const _tmpQAnim = new THREE.Quaternion();
+const _tmpQOut = new THREE.Quaternion();
+const _tmpQIdentity = new THREE.Quaternion();
+
+export interface CanonicalRigCalib {
+  /** Cumulative world rotation C_B mapping each bone's bind-pose segment to canonical pose */
+  canonQuat: Map<string, THREE.Quaternion>;
+  /** Inverse of C_B */
+  invCanonQuat: Map<string, THREE.Quaternion>;
+  /** Parent canonical key for each retargeted bone */
+  parentKey: Map<string, string | null>;
+  /** True when the rig has non-vertical rest arms/legs (e.g. MakeHuman A-pose + 46 deg elbow bend) */
+  needsRetarget: boolean;
+  /** Exact palm center offsets in raw Hand local space and canonical space for held props / IK */
+  rightPalmLocalOffset: THREE.Vector3;
+  leftPalmLocalOffset: THREE.Vector3;
+  rightPalmCanonOffset: THREE.Vector3;
+  leftPalmCanonOffset: THREE.Vector3;
+  /** Exact rest vertical heights of foot/toe joints above y = 0 floor */
+  restLeftFootY: number;
+  restRightFootY: number;
+  restLeftToeY: number;
+  restRightToeY: number;
+  restHipZ: number;
+}
+
+const calibCache = new WeakMap<THREE.Bone, CanonicalRigCalib>();
+
+const LEFT_FINGERS = [
+  'LeftThumb1', 'LeftThumb2', 'LeftThumb3',
+  'LeftIndex1', 'LeftIndex2', 'LeftIndex3',
+  'LeftMiddle1', 'LeftMiddle2', 'LeftMiddle3',
+  'LeftRing1', 'LeftRing2', 'LeftRing3',
+  'LeftPinky1', 'LeftPinky2', 'LeftPinky3',
+  'LeftFingers1', 'LeftFingers2',
+];
+
+const RIGHT_FINGERS = [
+  'RightThumb1', 'RightThumb2', 'RightThumb3',
+  'RightIndex1', 'RightIndex2', 'RightIndex3',
+  'RightMiddle1', 'RightMiddle2', 'RightMiddle3',
+  'RightRing1', 'RightRing2', 'RightRing3',
+  'RightPinky1', 'RightPinky2', 'RightPinky3',
+  'RightFingers1', 'RightFingers2',
+];
+
+const RETARGET_ORDER: string[] = [
+  'LeftUpperArm', 'LeftLowerArm', 'LeftLowerArmTwist', 'LeftHand', ...LEFT_FINGERS,
+  'RightUpperArm', 'RightLowerArm', 'RightLowerArmTwist', 'RightHand', ...RIGHT_FINGERS,
+  'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot', 'LeftToeBase',
+  'RightUpperLeg', 'RightLowerLeg', 'RightFoot', 'RightToeBase',
+];
+
+function computeRestWorldY(bone: THREE.Bone | undefined): number {
+  if (!bone) return 0;
+  let y = 0;
+  let cur: THREE.Object3D | null = bone;
+  while (cur && cur instanceof THREE.Bone) {
+    y += cur.position.y;
+    cur = cur.parent;
+  }
+  return y;
+}
+
+/**
+ * Measures the rig's exact bind-pose limb vectors directly from bone offsets and computes
+ * exact cumulative rest-to-canonical quaternions C_B so every bone satisfies:
+ *   q_local(B) = inv(C_parent) * A_B * C_B
+ * This completely eliminates MakeHuman's 41 deg A-pose abduction, 46 deg pre-bent elbows,
+ * and 6 deg leg splay — in BOTH the live 3D viewport and Godot 4.8 .glb exports!
+ */
+export function getCanonicalRigCalib(bones: BonesMap): CanonicalRigCalib {
+  const cacheKey = bones.Hips || bones.Root || Object.values(bones)[0];
+  if (cacheKey) {
+    const existing = calibCache.get(cacheKey);
+    if (existing) return existing;
+  }
+
+  const canonQuat = new Map<string, THREE.Quaternion>();
+  const invCanonQuat = new Map<string, THREE.Quaternion>();
+  const parentKey = new Map<string, string | null>();
+
+  const register = (name: string, c: THREE.Quaternion, pKey: string | null) => {
+    const qc = c.clone().normalize();
+    canonQuat.set(name, qc);
+    invCanonQuat.set(name, qc.clone().invert());
+    parentKey.set(name, pKey);
+  };
+
+  let maxDeviationAngle = 0;
+
+  const alignChainSegment = (
+    boneName: string,
+    childBone: THREE.Bone | undefined,
+    parentCanonKey: string | null,
+    targetDir: THREE.Vector3
+  ): THREE.Quaternion => {
+    const cParent = parentCanonKey ? (canonQuat.get(parentCanonKey) || _tmpQIdentity) : _tmpQIdentity;
+    if (!childBone || childBone.position.lengthSq() < 1e-6) {
+      register(boneName, cParent, parentCanonKey);
+      return cParent.clone();
+    }
+    const restDir = childBone.position.clone().normalize();
+    const afterParent = restDir.clone().applyQuaternion(cParent).normalize();
+    const angle = afterParent.angleTo(targetDir);
+    if (angle > maxDeviationAngle) maxDeviationAngle = angle;
+
+    const deltaC = new THREE.Quaternion().setFromUnitVectors(afterParent, targetDir);
+    const cBone = deltaC.multiply(cParent);
+    register(boneName, cBone, parentCanonKey);
+    return cBone;
+  };
+
+  for (const side of ['Left', 'Right'] as const) {
+    const upperArm = `${side}UpperArm`;
+    const lowerArm = `${side}LowerArm`;
+    const twistArm = `${side}LowerArmTwist`;
+    const hand = `${side}Hand`;
+    const fingerMid = bones[`${side}Middle1`] || bones[`${side}Fingers1`];
+
+    alignChainSegment(upperArm, bones[lowerArm], null, _vecDown);
+    const cLower = alignChainSegment(lowerArm, bones[hand], upperArm, _vecDown);
+
+    if (bones[twistArm]) {
+      register(twistArm, cLower, lowerArm);
+    }
+
+    const handParentKey = bones[twistArm] ? twistArm : lowerArm;
+    const cHand = alignChainSegment(hand, fingerMid, handParentKey, _vecDown);
+
+    const fingerNames = side === 'Left' ? LEFT_FINGERS : RIGHT_FINGERS;
+    for (const fName of fingerNames) {
+      if (!bones[fName]) continue;
+      // Fingers inherit Hand's canonical alignment so local curl stays cleanly in hand plane
+      const actualParentName = bones[fName].parent instanceof THREE.Bone ? bones[fName].parent.name : hand;
+      const pKey = canonQuat.has(actualParentName) ? actualParentName : hand;
+      register(fName, cHand, pKey);
+    }
+
+    const upperLeg = `${side}UpperLeg`;
+    const lowerLeg = `${side}LowerLeg`;
+    const foot = `${side}Foot`;
+    const toe = `${side}ToeBase`;
+
+    alignChainSegment(upperLeg, bones[lowerLeg], null, _vecDown);
+    alignChainSegment(lowerLeg, bones[foot], upperLeg, _vecDown);
+
+    // Keep Foot & ToeBase canonical = Identity so the foot sole stays flat on y = 0 when A_Foot = 0!
+    register(foot, _tmpQIdentity, lowerLeg);
+    if (bones[toe]) {
+      register(toe, _tmpQIdentity, foot);
+    }
+  }
+
+  // Exact palm centers in RightHand & LeftHand raw bind space (between wrist and middle knuckle)
+  const rightPalmLocalOffset = new THREE.Vector3(-0.02, -0.055, 0.025);
+  const rMid = bones.RightMiddle1 || bones.RightFingers1;
+  if (rMid && rMid.position.lengthSq() > 1e-5) {
+    rightPalmLocalOffset.copy(rMid.position).multiplyScalar(0.52);
+  }
+  const leftPalmLocalOffset = new THREE.Vector3(0.02, -0.055, 0.025);
+  const lMid = bones.LeftMiddle1 || bones.LeftFingers1;
+  if (lMid && lMid.position.lengthSq() > 1e-5) {
+    leftPalmLocalOffset.copy(lMid.position).multiplyScalar(0.52);
+  }
+
+  const cRHand = canonQuat.get('RightHand') || _tmpQIdentity;
+  const cLHand = canonQuat.get('LeftHand') || _tmpQIdentity;
+  const rightPalmCanonOffset = rightPalmLocalOffset.clone().applyQuaternion(cRHand);
+  const leftPalmCanonOffset = leftPalmLocalOffset.clone().applyQuaternion(cLHand);
+
+  const restLeftFootY = computeRestWorldY(bones.LeftFoot);
+  const restRightFootY = computeRestWorldY(bones.RightFoot);
+  const restLeftToeY = computeRestWorldY(bones.LeftToeBase);
+  const restRightToeY = computeRestWorldY(bones.RightToeBase);
+
+  const calib: CanonicalRigCalib = {
+    canonQuat,
+    invCanonQuat,
+    parentKey,
+    needsRetarget: maxDeviationAngle > 0.035,
+    rightPalmLocalOffset,
+    leftPalmLocalOffset,
+    rightPalmCanonOffset,
+    leftPalmCanonOffset,
+    restLeftFootY: restLeftFootY > 0.01 ? restLeftFootY : 0.074,
+    restRightFootY: restRightFootY > 0.01 ? restRightFootY : 0.074,
+    restLeftToeY: restLeftToeY > 0.005 ? restLeftToeY : 0.028,
+    restRightToeY: restRightToeY > 0.005 ? restRightToeY : 0.028,
+    restHipZ: bones.Hips ? bones.Hips.position.z : 0,
+  };
+
+  if (cacheKey) {
+    calibCache.set(cacheKey, calib);
+  }
+  return calib;
+}
+
+type GroundMode = 'grounded' | 'run' | 'prevent_sink' | 'free';
+
+function getClipGroundMode(clip: AnimationClipName): GroundMode {
+  switch (clip) {
+    case 'Run_Cycle':
+    case 'Sprint_Panic_Flee':
+      return 'run';
+    case 'Jump_Action':
+    case 'Running_Vault':
+    case 'Combat_Roll':
+    case 'Hard_Landing':
+    case 'Prone_Crawl':
+    case 'Drive_Car_Steer':
+    case 'Ride_Motorcycle':
+      return 'prevent_sink';
+    case 'Climb_Ladder':
+    case 'Climb_Wall_Ledge':
+    case 'Ledge_Hang_Shimmy':
+    case 'Ledge_Pull_Up':
+    case 'Swim_Surface_Freestyle':
+    case 'Swim_Tread_Water':
+    case 'Dive_Underwater_Swim':
+    case 'Dive_Plunge_Entry':
+      return 'free';
+    default:
+      return 'grounded';
+  }
+}
+
+function getWorldPositionLocalChain(bone: THREE.Bone, out: THREE.Vector3): THREE.Vector3 {
+  bone.updateWorldMatrix(true, false);
+  return out.setFromMatrixPosition(bone.matrixWorld);
+}
+
+/**
+ * Converts all canonical animation rotations authored in clean straight-down / YXZ arm space
+ * into exact skeleton-local quaternions (q_local = inv(C_P) * A_B * C_B) and enforces
+ * clean ground-plane contact so feet neither sink into the floor nor float awkwardly.
+ */
+function finalizeCanonicalPose(
+  bones: BonesMap,
+  clip: AnimationClipName,
+  timeSec: number,
+  isMakeHumanRig: boolean
+): void {
+  const calib = getCanonicalRigCalib(bones);
+  const doRetarget = isMakeHumanRig || calib.needsRetarget;
+
+  // 1. Light biomechanical hinge guards (prevent broken hyperextended elbows or inverted knees)
+  if (bones.LeftLowerArm && bones.LeftLowerArm.rotation.x > 0.04) {
+    bones.LeftLowerArm.rotation.x = 0.04;
+  }
+  if (bones.RightLowerArm && bones.RightLowerArm.rotation.x > 0.04) {
+    bones.RightLowerArm.rotation.x = 0.04;
+  }
+  if (bones.LeftLowerLeg && bones.LeftLowerLeg.rotation.x < -0.04) {
+    bones.LeftLowerLeg.rotation.x = -0.04;
+  }
+  if (bones.RightLowerLeg && bones.RightLowerLeg.rotation.x < -0.04) {
+    bones.RightLowerLeg.rotation.x = -0.04;
+  }
+
+  // 2. Convert UpperArms using YXZ Euler order (Rz abduct -> Rx pitch forward -> Ry swing inward!)
+  //    and apply exact rest-to-canonical conjugation q_local(B) = inv(C_P) * A_B * C_B
+  const visited = new Set<THREE.Bone>();
+  for (const name of RETARGET_ORDER) {
+    const bone = bones[name];
+    if (!bone || visited.has(bone)) continue;
+    visited.add(bone);
+
+    const isUpperArm = name === 'LeftUpperArm' || name === 'RightUpperArm';
+    const order = isUpperArm ? 'YXZ' : 'XYZ';
+    _tmpEuler.set(bone.rotation.x, bone.rotation.y, bone.rotation.z, order);
+    _tmpQAnim.setFromEuler(_tmpEuler);
+
+    if (doRetarget && calib.canonQuat.has(name)) {
+      const cB = calib.canonQuat.get(name)!;
+      const pKey = calib.parentKey.get(name);
+      const invCP = pKey ? (calib.invCanonQuat.get(pKey) || _tmpQIdentity) : _tmpQIdentity;
+      // q_local = inv(C_P) * A_B * C_B
+      _tmpQOut.copy(invCP).multiply(_tmpQAnim).multiply(cB).normalize();
+      bone.quaternion.copy(_tmpQOut);
+    } else {
+      bone.quaternion.copy(_tmpQAnim);
+    }
+  }
+
+  // 3. Automatic exact Foot-to-Ground Contact
+  const mode = getClipGroundMode(clip);
+  if (mode === 'free' || !bones.Hips) return;
+
+  const rootObj = bones.Root || bones.Hips;
+  rootObj.updateMatrixWorld(true);
+
+  let minClear = Infinity;
+  if (bones.LeftFoot) {
+    getWorldPositionLocalChain(bones.LeftFoot, _tmpV1);
+    minClear = Math.min(minClear, _tmpV1.y - calib.restLeftFootY);
+  }
+  if (bones.RightFoot) {
+    getWorldPositionLocalChain(bones.RightFoot, _tmpV1);
+    minClear = Math.min(minClear, _tmpV1.y - calib.restRightFootY);
+  }
+  if (bones.LeftToeBase) {
+    getWorldPositionLocalChain(bones.LeftToeBase, _tmpV2);
+    minClear = Math.min(minClear, _tmpV2.y - calib.restLeftToeY);
+  }
+  if (bones.RightToeBase) {
+    getWorldPositionLocalChain(bones.RightToeBase, _tmpV2);
+    minClear = Math.min(minClear, _tmpV2.y - calib.restRightToeY);
+  }
+
+  if (!Number.isFinite(minClear)) return;
+
+  if (mode === 'grounded') {
+    // Plant lowest stance foot solidly on y = 0
+    bones.Hips.position.y -= minClear;
+  } else if (mode === 'run') {
+    // Plant stance foot cleanly + preserve light athletic flight bounce without ever sinking underground
+    const runFreq = clip === 'Sprint_Panic_Flee' ? 1.82 : 1.48;
+    const stridePhase = ((timeSec * runFreq) % 1) * Math.PI * 4;
+    const flightLift = Math.max(0, Math.sin(stridePhase - 0.6)) * 0.036;
+    bones.Hips.position.y += -minClear + flightLift;
+  } else if (mode === 'prevent_sink') {
+    // Also check knees & hips so rolls / crawls / hard landings never clip below floor
+    if (bones.LeftLowerLeg) {
+      getWorldPositionLocalChain(bones.LeftLowerLeg, _tmpV1);
+      minClear = Math.min(minClear, _tmpV1.y - 0.065);
+    }
+    if (bones.RightLowerLeg) {
+      getWorldPositionLocalChain(bones.RightLowerLeg, _tmpV1);
+      minClear = Math.min(minClear, _tmpV1.y - 0.065);
+    }
+    getWorldPositionLocalChain(bones.Hips, _tmpV1);
+    minClear = Math.min(minClear, _tmpV1.y - 0.14);
+    if (minClear < 0) {
+      bones.Hips.position.y -= minClear;
+    }
+  }
+
+  // 4. Exact Two-Handed Weapon / Equipment / Steering-Wheel Analytical 2-Bone Arm IK
+  applyTwoHandedClipIK(bones, calib, clip, timeSec, doRetarget);
+}
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -40,23 +389,35 @@ function sampleCyclic(u: number, keys: number[]): number {
   );
 }
 
-function setHandCurl(bones: BonesMap, side: 'Left' | 'Right', curl: number, thumbCurl = curl * 0.75): void {
+/**
+ * Curls fingers naturally inward toward the palm in Canonical Hand Space
+ * (Left palm faces -X -> curl around +Z; Right palm faces +X -> curl around -Z).
+ */
+export function setHandCurl(
+  bones: BonesMap,
+  side: 'Left' | 'Right',
+  curl: number,
+  thumbCurl = curl * 0.72
+): void {
   const s = side === 'Left' ? 1 : -1;
-  // Curl all 5 finger chains cleanly (MakeHuman 53-bone rig + fallback aliases)
+  // In canonical hand space, fingers point along -Y and palm faces -s*X:
+  // rotating (0, -1, 0) around +Z by angle alpha gives (+sin(alpha), -cos(alpha), 0).
+  // So for Left (palm at -X): alpha < 0 curls inward (-s * curl);
+  // for Right (palm at +X): alpha > 0 curls inward (-s * curl)!
   for (const finger of ['Index', 'Middle', 'Ring', 'Pinky'] as const) {
-    if (bones[`${side}${finger}1`]) bones[`${side}${finger}1`].rotation.z = -s * curl * 0.75;
-    if (bones[`${side}${finger}2`]) bones[`${side}${finger}2`].rotation.z = -s * curl * 0.95;
-    if (bones[`${side}${finger}3`]) bones[`${side}${finger}3`].rotation.z = -s * curl * 0.80;
+    if (bones[`${side}${finger}1`]) bones[`${side}${finger}1`].rotation.z = -s * curl * 0.85;
+    if (bones[`${side}${finger}2`]) bones[`${side}${finger}2`].rotation.z = -s * curl * 1.05;
+    if (bones[`${side}${finger}3`]) bones[`${side}${finger}3`].rotation.z = -s * curl * 0.82;
   }
   if (bones[`${side}Thumb1`]) {
-    bones[`${side}Thumb1`].rotation.x = thumbCurl * 0.35;
-    bones[`${side}Thumb1`].rotation.z = -s * thumbCurl * 0.36;
+    bones[`${side}Thumb1`].rotation.x = thumbCurl * 0.32;
+    bones[`${side}Thumb1`].rotation.z = -s * thumbCurl * 0.42;
   }
   if (bones[`${side}Thumb2`]) {
     bones[`${side}Thumb2`].rotation.z = -s * thumbCurl * 0.48;
   }
   if (bones[`${side}Thumb3`]) {
-    bones[`${side}Thumb3`].rotation.z = -s * thumbCurl * 0.42;
+    bones[`${side}Thumb3`].rotation.z = -s * thumbCurl * 0.38;
   }
 }
 
@@ -68,7 +429,6 @@ export function computeAnimatedExpressions(
 ): FacialExpressionWeights {
   if (!isPlaying || clip === 'T_Pose') return base;
 
-  // Natural periodic double/single blink
   const blinkCycle = timeSec % 4.1;
   const autoBlink =
     blinkCycle > 3.86 ? Math.sin(((blinkCycle - 3.86) / 0.24) * Math.PI) : 0;
@@ -113,18 +473,10 @@ export function computeAnimatedExpressions(
     jaw_open: jaw,
     smile,
     frown_anger: frown,
+    brow_tension: Math.min(1, Math.max(base.brow_tension ?? 0.35, frown * 0.85)),
     surprise: clip === 'Sprint_Panic_Flee' ? Math.max(base.surprise, 0.35) : base.surprise,
     sneer: base.sneer,
   };
-}
-
-function compensateMakeHumanRestPose(bones: BonesMap, isMakeHumanRig: boolean): void {
-  if (!isMakeHumanRig) return;
-  // MakeHuman base.obj rests in a natural 39.6 deg A-pose; adduct arms & legs cleanly into vertical pose space
-  if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.z -= 0.56;
-  if (bones.RightUpperArm) bones.RightUpperArm.rotation.z += 0.56;
-  if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.z -= 0.068;
-  if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.z += 0.068;
 }
 
 export function applyProceduralAnimationPose(
@@ -134,17 +486,21 @@ export function applyProceduralAnimationPose(
   baseHipY: number,
   isMakeHumanRig = true
 ): void {
-  // Clean reset of all bones
+  // Ensure calibration is captured ONCE while bones are at bind positions
+  const calib = getCanonicalRigCalib(bones);
+
+  // Clean reset of all bones to identity before authoring canonical pose
   for (const bone of Object.values(bones)) {
     bone.rotation.set(0, 0, 0);
+    bone.quaternion.identity();
   }
   if (bones.Hips) {
-    bones.Hips.position.set(0, baseHipY, bones.Hips.position.z);
+    bones.Hips.position.set(0, baseHipY, calib.restHipZ);
   }
 
   if (clip === 'T_Pose') {
-    // MakeHuman base.obj is ALREADY in an exact anatomical A-Pose ideal for inspection & sculpting!
-    if (!isMakeHumanRig) {
+    // Pure bind A-Pose (zero bone deformation) ideal for inspecting rigging & clothing fit
+    if (!isMakeHumanRig && !calib.needsRetarget) {
       if (bones.LeftShoulder) bones.LeftShoulder.rotation.z = 0.04;
       if (bones.RightShoulder) bones.RightShoulder.rotation.z = -0.04;
       if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.z = 0.30;
@@ -152,100 +508,86 @@ export function applyProceduralAnimationPose(
       if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.06;
       if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.06;
     }
-    setHandCurl(bones, 'Left', 0.12);
-    setHandCurl(bones, 'Right', 0.12);
     return;
   }
 
   // Delegate extended 35 full-body gameplay animations cleanly
   if (applyExtendedGameAnimation(bones, clip, timeSec, baseHipY)) {
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
   // =========================================================================
-  // 1. IDLE BREATHING (Alive athletic stance, subtle weight shift & eye gaze)
+  // 1. IDLE BREATHING (Alive athletic stance, arms naturally down at sides)
   // =========================================================================
   if (clip === 'Idle_Breathing') {
     const breath = Math.sin(timeSec * 1.9);
     const shift = Math.sin(timeSec * 0.65);
 
     if (bones.Hips) {
-      bones.Hips.position.x = shift * 0.018;
-      bones.Hips.position.y = baseHipY - 0.012 + breath * 0.005;
-      bones.Hips.rotation.z = -shift * 0.032;
-      bones.Hips.rotation.y = -0.06 + shift * 0.035;
+      bones.Hips.position.x = shift * 0.016;
+      bones.Hips.position.y = baseHipY - 0.008 + breath * 0.004;
+      bones.Hips.rotation.z = -shift * 0.025;
+      bones.Hips.rotation.y = -0.05 + shift * 0.03;
     }
     if (bones.Spine) {
-      bones.Spine.rotation.x = 0.02 + breath * 0.014;
-      bones.Spine.rotation.z = shift * 0.02;
+      bones.Spine.rotation.x = 0.015 + breath * 0.012;
+      bones.Spine.rotation.z = shift * 0.016;
     }
-    if (bones.Spine1) bones.Spine1.rotation.x = breath * 0.016;
+    if (bones.Spine1) bones.Spine1.rotation.x = breath * 0.014;
     if (bones.Chest) {
-      bones.Chest.rotation.x = -0.02 + breath * 0.022;
-      bones.Chest.rotation.y = 0.05 - shift * 0.025;
+      bones.Chest.rotation.x = -0.015 + breath * 0.02;
+      bones.Chest.rotation.y = 0.04 - shift * 0.02;
     }
-    if (bones.UpperChest) bones.UpperChest.rotation.x = breath * 0.015;
+    if (bones.UpperChest) bones.UpperChest.rotation.x = breath * 0.012;
 
-    if (bones.Neck) bones.Neck.rotation.y = Math.sin(timeSec * 0.52) * 0.06;
+    if (bones.Neck) bones.Neck.rotation.y = Math.sin(timeSec * 0.52) * 0.05;
     if (bones.Head) {
-      bones.Head.rotation.y = Math.sin(timeSec * 0.52) * 0.11;
-      bones.Head.rotation.x = -0.02 + Math.sin(timeSec * 0.38) * 0.035;
+      bones.Head.rotation.y = Math.sin(timeSec * 0.52) * 0.10;
+      bones.Head.rotation.x = -0.015 + Math.sin(timeSec * 0.38) * 0.03;
     }
-    // Natural subtle eye micro-saccades
-    const eyeYaw = Math.sin(timeSec * 0.85) * 0.09;
+    const eyeYaw = Math.sin(timeSec * 0.85) * 0.08;
     if (bones.LeftEye) bones.LeftEye.rotation.y = eyeYaw;
     if (bones.RightEye) bones.RightEye.rotation.y = eyeYaw;
 
-    // Clavicles & relaxed arms with soft elbow bend & natural finger curve
-    if (bones.LeftShoulder) bones.LeftShoulder.rotation.z = 0.02 + breath * 0.022;
-    if (bones.RightShoulder) bones.RightShoulder.rotation.z = -0.02 - breath * 0.022;
+    // Natural relaxed arms hanging at sides (clean canonical space!)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.z = 0.02 + breath * 0.018;
+    if (bones.RightShoulder) bones.RightShoulder.rotation.z = -0.02 - breath * 0.018;
     if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.z = 0.11 + breath * 0.02;
-      bones.LeftUpperArm.rotation.x = 0.04;
+      bones.LeftUpperArm.rotation.set(0.03, 0, 0.09 + breath * 0.015);
     }
     if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.z = -0.11 - breath * 0.02;
-      bones.RightUpperArm.rotation.x = 0.02;
+      bones.RightUpperArm.rotation.set(0.02, 0, -0.09 - breath * 0.015);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.19 - breath * 0.025;
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.22 - breath * 0.025;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.18;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.18;
-    setHandCurl(bones, 'Left', 0.34);
-    setHandCurl(bones, 'Right', 0.36);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.14 - breath * 0.02;
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.16 - breath * 0.02;
+    setHandCurl(bones, 'Left', 0.28);
+    setHandCurl(bones, 'Right', 0.30);
 
-    // Subtle relaxed stance legs
-    if (bones.LeftUpperLeg) {
-      bones.LeftUpperLeg.rotation.z = 0.045;
-      bones.LeftUpperLeg.rotation.x = -0.04;
-    }
-    if (bones.RightUpperLeg) {
-      bones.RightUpperLeg.rotation.z = -0.045;
-      bones.RightUpperLeg.rotation.x = 0.03;
-    }
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.08;
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.05;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.04;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.06;
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    // Subtle relaxed standing legs (flat grounded feet)
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.04, 0.04, 0.04);
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.03, -0.04, -0.04);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.07;
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.04;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.03;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.07;
+
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
   // =========================================================================
-  // 2. BIOMECHANICAL WALK CYCLE (Heel-strike -> midstance -> toe-off + figure-8)
+  // 2. BIOMECHANICAL WALK CYCLE (Heel-strike -> midstance -> toe-off)
   // =========================================================================
   if (clip === 'Walk_Cycle') {
-    const u = (timeSec * 0.96) % 1; // ~1.92 steps/sec natural confident walk
+    const u = (timeSec * 0.96) % 1;
     const uR = (u + 0.5) % 1;
     const tau = u * Math.PI * 2;
 
-    // Keyframed asymmetric human walk (8 phases around full stride)
-    // Negative UpperLeg.x = forward swing, Positive = backward drive
-    const thighKeys = [-0.42, -0.14, 0.16, 0.36, 0.24, -0.08, -0.46, -0.52];
-    const kneeKeys  = [ 0.08,  0.24, 0.12, 0.26, 0.82,  0.96,  0.54,  0.14];
-    const ankleKeys = [-0.14,  0.04, 0.06, 0.28, 0.22, -0.06, -0.12, -0.18];
-    const toeKeys   = [ 0.00,  0.00, -0.12, -0.44, -0.12, 0.00, 0.00, 0.00];
+    const thighKeys = [-0.40, -0.12, 0.16, 0.34, 0.22, -0.08, -0.44, -0.48];
+    const kneeKeys  = [ 0.08,  0.22, 0.10, 0.24, 0.78,  0.92,  0.50,  0.14];
+    const ankleKeys = [-0.14,  0.02, 0.04, 0.26, 0.18, -0.06, -0.10, -0.16];
+    const toeKeys   = [ 0.00,  0.00, -0.10, -0.38, -0.10, 0.00, 0.00, 0.00];
 
     const lThigh = sampleCyclic(u, thighKeys);
     const lKnee = sampleCyclic(u, kneeKeys);
@@ -257,35 +599,22 @@ export function applyProceduralAnimationPose(
     const rAnkle = sampleCyclic(uR, ankleKeys);
     const rToe = sampleCyclic(uR, toeKeys);
 
-    // Double-frequency vertical walk arc + lateral weight transfer over stance foot
-    const bob = -Math.cos(tau * 2) * 0.024 - 0.018;
-    const sway = Math.sin(tau) * 0.026;
-    const hipYaw = -Math.cos(tau) * 0.11;
-    const hipRoll = Math.sin(tau) * 0.055;
+    const sway = Math.sin(tau) * 0.022;
+    const hipYaw = -Math.cos(tau) * 0.10;
+    const hipRoll = Math.sin(tau) * 0.045;
 
     if (bones.Hips) {
-      bones.Hips.position.set(sway, baseHipY + bob, 0);
+      bones.Hips.position.set(sway, baseHipY, calib.restHipZ);
       bones.Hips.rotation.set(0.03, hipYaw, hipRoll);
     }
 
-    // Counter-rotating spine & chest chain
-    if (bones.Spine) {
-      bones.Spine.rotation.set(0.03, -hipYaw * 0.45, -hipRoll * 0.45);
-    }
-    if (bones.Spine1) {
-      bones.Spine1.rotation.set(0.02, -hipYaw * 0.55, -hipRoll * 0.35);
-    }
-    if (bones.Chest) {
-      bones.Chest.rotation.set(0.02, -hipYaw * 0.72, -hipRoll * 0.30);
-    }
-    if (bones.UpperChest) {
-      bones.UpperChest.rotation.set(0.01, -hipYaw * 0.45, 0);
-    }
-    // Head horizon stabilization
-    if (bones.Neck) bones.Neck.rotation.set(-0.03, hipYaw * 0.42, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.04, hipYaw * 0.48, -hipRoll * 0.18);
+    if (bones.Spine) bones.Spine.rotation.set(0.025, -hipYaw * 0.45, -hipRoll * 0.45);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.02, -hipYaw * 0.55, -hipRoll * 0.35);
+    if (bones.Chest) bones.Chest.rotation.set(0.015, -hipYaw * 0.72, -hipRoll * 0.30);
+    if (bones.UpperChest) bones.UpperChest.rotation.set(0.01, -hipYaw * 0.45, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.025, hipYaw * 0.42, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.035, hipYaw * 0.48, -hipRoll * 0.16);
 
-    // Legs & feet
     if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(lThigh, 0, 0.025);
     if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = lKnee;
     if (bones.LeftFoot) bones.LeftFoot.rotation.x = lAnkle;
@@ -296,46 +625,38 @@ export function applyProceduralAnimationPose(
     if (bones.RightFoot) bones.RightFoot.rotation.x = rAnkle;
     if (bones.RightToeBase) bones.RightToeBase.rotation.x = rToe;
 
-    // Natural counter-phase arm swing with clavicle roll & elbow follow-through
-    const armKeys = [0.36, 0.24, -0.06, -0.34, -0.40, -0.22, 0.10, 0.32];
-    const elbowKeys = [-0.18, -0.22, -0.34, -0.52, -0.56, -0.38, -0.22, -0.16];
+    const armKeys = [0.34, 0.22, -0.06, -0.32, -0.38, -0.20, 0.10, 0.30];
+    const elbowKeys = [-0.14, -0.18, -0.28, -0.44, -0.48, -0.32, -0.18, -0.12];
     const lArm = sampleCyclic(u, armKeys);
     const rArm = sampleCyclic(uR, armKeys);
 
-    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -lArm * 0.18, 0.03);
-    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, rArm * 0.18, -0.03);
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -lArm * 0.15, 0.025);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, rArm * 0.15, -0.025);
 
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(lArm, 0, 0.09);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(lArm, 0, 0.085);
     if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = sampleCyclic(u, elbowKeys);
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.22;
 
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(rArm, 0, -0.09);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(rArm, 0, -0.085);
     if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = sampleCyclic(uR, elbowKeys);
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.22;
 
-    setHandCurl(bones, 'Left', 0.38);
-    setHandCurl(bones, 'Right', 0.38);
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    setHandCurl(bones, 'Left', 0.34);
+    setHandCurl(bones, 'Right', 0.34);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
   // =========================================================================
-  // 3. FFXV-STYLE ATHLETIC SPRINT (Forward drive, high knee, heel-kick,
-  //    explosive toe-off, torso counter-twist, clavicle pump & clenched fists)
+  // 3. ATHLETIC SPRINT (Forward drive, high knee, heel-kick, pumping elbows)
   // =========================================================================
   if (clip === 'Run_Cycle') {
-    const u = (timeSec * 1.48) % 1; // ~2.96 strides/sec energetic FFXV sprint
+    const u = (timeSec * 1.48) % 1;
     const uR = (u + 0.5) % 1;
     const tau = u * Math.PI * 2;
 
-    // 8-keyframe asymmetric athletic sprint biomechanics:
-    // 0: Midfoot strike -> 1: Max stance absorption -> 2: Explosive toe-off extension ->
-    // 3: Flight kick-back -> 4: Snappy heel-to-glute recovery -> 5: Forward whip ->
-    // 6: High FFXV knee drive -> 7: Reach down for next strike
-    const thighKeys = [-0.62, -0.06,  0.56,  0.74,  0.22, -0.58, -0.96, -0.84];
-    const kneeKeys  = [ 0.28,  0.54,  0.22,  0.96,  1.66,  1.48,  0.92,  0.38];
-    const ankleKeys = [-0.20, -0.08,  0.48,  0.44,  0.26, -0.06, -0.24, -0.26];
-    const toeKeys   = [ 0.00, -0.14, -0.62, -0.16,  0.00,  0.00,  0.00,  0.00];
+    const thighKeys = [-0.62, -0.06, 0.54, 0.72, 0.22, -0.56, -0.94, -0.82];
+    const kneeKeys  = [ 0.26,  0.52, 0.22, 0.94, 1.62,  1.44,  0.88,  0.36];
+    const ankleKeys = [-0.18, -0.08, 0.44, 0.40, 0.24, -0.06, -0.22, -0.24];
+    const toeKeys   = [ 0.00, -0.12, -0.56, -0.14, 0.00, 0.00, 0.00, 0.00];
 
     const lThigh = sampleCyclic(u, thighKeys);
     const lKnee = sampleCyclic(u, kneeKeys);
@@ -347,56 +668,37 @@ export function applyProceduralAnimationPose(
     const rAnkle = sampleCyclic(uR, ankleKeys);
     const rToe = sampleCyclic(uR, toeKeys);
 
-    // Crisp drop at stance absorption, springy airborne flight phase!
-    const bobKeys = [-0.075, -0.115, -0.025, 0.055, -0.075, -0.115, -0.025, 0.055];
-    const bob = sampleCyclic(u, bobKeys);
-    const sway = Math.sin(tau) * 0.032;
-    const hipYaw = -Math.cos(tau) * 0.24;
-    const hipRoll = Math.sin(tau) * 0.095;
+    const sway = Math.sin(tau) * 0.028;
+    const hipYaw = -Math.cos(tau) * 0.22;
+    const hipRoll = Math.sin(tau) * 0.085;
     const impactPulse = Math.sin(tau * 2);
 
     if (bones.Hips) {
-      bones.Hips.position.set(sway, baseHipY + bob, 0);
-      bones.Hips.rotation.set(0.14 + impactPulse * 0.025, hipYaw, hipRoll);
+      bones.Hips.position.set(sway, baseHipY, calib.restHipZ);
+      bones.Hips.rotation.set(0.14 + impactPulse * 0.02, hipYaw, hipRoll);
     }
 
-    // Athletic FFXV forward torso lean (~24 deg total distributed across 4 spine segments!)
-    // + strong counter-rotation across Chest & UpperChest
-    if (bones.Spine) {
-      bones.Spine.rotation.set(0.11 + impactPulse * 0.018, -hipYaw * 0.35, -hipRoll * 0.45);
-    }
-    if (bones.Spine1) {
-      bones.Spine1.rotation.set(0.10, -hipYaw * 0.58, -hipRoll * 0.35);
-    }
-    if (bones.Chest) {
-      bones.Chest.rotation.set(0.08, -hipYaw * 0.85, -hipRoll * 0.30);
-    }
-    if (bones.UpperChest) {
-      bones.UpperChest.rotation.set(0.05, -hipYaw * 0.52, 0);
-    }
+    if (bones.Spine) bones.Spine.rotation.set(0.10 + impactPulse * 0.015, -hipYaw * 0.35, -hipRoll * 0.45);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.09, -hipYaw * 0.55, -hipRoll * 0.35);
+    if (bones.Chest) bones.Chest.rotation.set(0.07, -hipYaw * 0.80, -hipRoll * 0.30);
+    if (bones.UpperChest) bones.UpperChest.rotation.set(0.04, -hipYaw * 0.48, 0);
 
-    // Head horizon stabilization (keeps character looking intently forward while body leans 24 deg!)
-    if (bones.Neck) bones.Neck.rotation.set(-0.18, hipYaw * 0.45, 0);
-    if (bones.NeckUpper) bones.NeckUpper.rotation.set(-0.14, hipYaw * 0.35, 0);
-    if (bones.Head) {
-      bones.Head.rotation.set(-0.12 - impactPulse * 0.02, hipYaw * 0.55, -hipRoll * 0.25);
-    }
+    if (bones.Neck) bones.Neck.rotation.set(-0.16, hipYaw * 0.45, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.14 - impactPulse * 0.02, hipYaw * 0.52, -hipRoll * 0.22);
 
-    // Legs + Ankles + Toe-off flexion
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(lThigh, -0.04, 0.02);
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(lThigh, -0.03, 0.025);
     if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = lKnee;
     if (bones.LeftFoot) bones.LeftFoot.rotation.x = lAnkle;
     if (bones.LeftToeBase) bones.LeftToeBase.rotation.x = lToe;
 
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(rThigh, 0.04, -0.02);
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(rThigh, 0.03, -0.025);
     if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = rKnee;
     if (bones.RightFoot) bones.RightFoot.rotation.x = rAnkle;
     if (bones.RightToeBase) bones.RightToeBase.rotation.x = rToe;
 
-    // Aggressive diagonal FFXV arm pump (forward-inward drive, snappy back elbow punch!)
-    const armXKeys   = [ 0.72,  0.54, -0.18, -0.84, -1.02, -0.62,  0.12,  0.64];
-    const elbowXKeys = [-0.92, -1.06, -1.32, -1.58, -1.66, -1.42, -1.04, -0.88];
-    const armInKeys  = [ 0.06,  0.08,  0.16,  0.26,  0.28,  0.20,  0.10,  0.06];
+    const armXKeys   = [ 0.68,  0.50, -0.18, -0.82, -0.96, -0.58,  0.12,  0.60];
+    const elbowXKeys = [-0.95, -1.08, -1.32, -1.55, -1.62, -1.38, -1.04, -0.90];
+    const armInKeys  = [ 0.04,  0.06,  0.14,  0.22,  0.24,  0.18,  0.08,  0.04];
 
     const lArmX = sampleCyclic(u, armXKeys);
     const lElbowX = sampleCyclic(u, elbowXKeys);
@@ -406,32 +708,18 @@ export function applyProceduralAnimationPose(
     const rElbowX = sampleCyclic(uR, elbowXKeys);
     const rArmIn = sampleCyclic(uR, armInKeys);
 
-    // Clavicle protraction/retraction & elevation during sprint pump
-    if (bones.LeftShoulder) {
-      bones.LeftShoulder.rotation.set(0, -lArmX * 0.22, 0.05 + Math.max(0, -lArmX) * 0.08);
-    }
-    if (bones.RightShoulder) {
-      bones.RightShoulder.rotation.set(0, rArmX * 0.22, -0.05 - Math.max(0, -rArmX) * 0.08);
-    }
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -lArmX * 0.18, 0.04);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, rArmX * 0.18, -0.04);
 
-    if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(lArmX, -lArmIn, 0.16 + Math.max(0, lArmX) * 0.12);
-    }
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(lArmX, -lArmIn, 0.14);
     if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = lElbowX;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.32;
-    if (bones.LeftHand) bones.LeftHand.rotation.x = -0.08;
 
-    if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.set(rArmX, rArmIn, -0.16 - Math.max(0, rArmX) * 0.12);
-    }
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(rArmX, rArmIn, -0.14);
     if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = rElbowX;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.32;
-    if (bones.RightHand) bones.RightHand.rotation.x = -0.08;
 
-    // Clenched athletic sprint fists!
     setHandCurl(bones, 'Left', 0.92, 0.85);
     setHandCurl(bones, 'Right', 0.92, 0.85);
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
@@ -440,7 +728,6 @@ export function applyProceduralAnimationPose(
   // =========================================================================
   if (clip === 'Jump_Action') {
     const u = (timeSec * 0.72) % 1;
-    // 0.0-0.22: crouch anticipation | 0.22-0.75: airborne arc | 0.75-1.0: landing absorption
     let hipY = 0;
     let spineLean = 0.05;
     let lThigh = 0;
@@ -449,7 +736,7 @@ export function applyProceduralAnimationPose(
     let rKnee = 0.1;
     let ankle = 0;
     let armX = 0;
-    let armZ = 0.15;
+    let armZ = 0.14;
     let elbow = -0.3;
 
     if (u < 0.22) {
@@ -458,25 +745,25 @@ export function applyProceduralAnimationPose(
       spineLean = 0.26 * k;
       lThigh = -0.68 * k;
       rThigh = -0.62 * k;
-      lKnee = 1.25 * k;
-      rKnee = 1.18 * k;
-      ankle = -0.45 * k;
-      armX = 0.78 * k;
-      armZ = 0.22;
-      elbow = -0.55 * k;
+      lKnee = 1.22 * k;
+      rKnee = 1.16 * k;
+      ankle = -0.46 * k;
+      armX = 0.72 * k;
+      armZ = 0.18;
+      elbow = -0.52 * k;
     } else if (u < 0.76) {
       const airT = (u - 0.22) / 0.54;
       const arc = Math.sin(airT * Math.PI);
-      hipY = lerp(-0.12, 0.36, arc);
+      hipY = lerp(-0.10, 0.38, arc);
       spineLean = lerp(0.18, 0.06, arc);
-      lThigh = lerp(0.24, -0.92, arc);
-      rThigh = lerp(0.18, -0.48, arc);
-      lKnee = lerp(0.20, 1.38, arc);
-      rKnee = lerp(0.18, 0.92, arc);
-      ankle = lerp(0.45, 0.28, arc);
-      armX = lerp(-0.95, -0.55, arc);
-      armZ = 0.28 + arc * 0.52;
-      elbow = -0.92;
+      lThigh = lerp(0.22, -0.88, arc);
+      rThigh = lerp(0.16, -0.46, arc);
+      lKnee = lerp(0.18, 1.32, arc);
+      rKnee = lerp(0.16, 0.88, arc);
+      ankle = lerp(0.42, 0.26, arc);
+      armX = lerp(-1.15, -0.65, arc);
+      armZ = 0.22 + arc * 0.34;
+      elbow = -0.85;
     } else {
       const landT = (u - 0.76) / 0.24;
       const absorb = Math.sin(landT * Math.PI);
@@ -484,12 +771,12 @@ export function applyProceduralAnimationPose(
       spineLean = 0.28 * absorb;
       lThigh = -0.66 * absorb;
       rThigh = -0.58 * absorb;
-      lKnee = 1.20 * absorb;
-      rKnee = 1.12 * absorb;
-      ankle = -0.38 * absorb;
-      armX = 0.42 * absorb;
-      armZ = 0.26;
-      elbow = -0.65 * absorb;
+      lKnee = 1.18 * absorb;
+      rKnee = 1.10 * absorb;
+      ankle = -0.42 * absorb;
+      armX = 0.38 * absorb;
+      armZ = 0.20;
+      elbow = -0.62 * absorb;
     }
 
     if (bones.Hips) bones.Hips.position.y = baseHipY + hipY;
@@ -498,20 +785,20 @@ export function applyProceduralAnimationPose(
     if (bones.Neck) bones.Neck.rotation.x = -spineLean * 0.4;
     if (bones.Head) bones.Head.rotation.x = -spineLean * 0.4;
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.x = lThigh;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.x = rThigh;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(lThigh, 0, 0.04);
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(rThigh, 0, -0.04);
     if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = lKnee;
     if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = rKnee;
     if (bones.LeftFoot) bones.LeftFoot.rotation.x = ankle;
     if (bones.RightFoot) bones.RightFoot.rotation.x = ankle;
 
     if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(armX, 0, armZ);
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(armX * 0.9, 0, -armZ);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(armX * 0.92, 0, -armZ);
     if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = elbow;
     if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = elbow;
-    setHandCurl(bones, 'Left', 0.75);
-    setHandCurl(bones, 'Right', 0.75);
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    setHandCurl(bones, 'Left', 0.72);
+    setHandCurl(bones, 'Right', 0.72);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
@@ -523,83 +810,84 @@ export function applyProceduralAnimationPose(
     const sway = Math.sin(t * 0.55);
 
     if (bones.Hips) {
-      bones.Hips.position.set(sway * 0.02, baseHipY - 0.01, 0);
-      bones.Hips.rotation.y = -0.08 + sway * 0.05;
+      bones.Hips.position.set(sway * 0.018, baseHipY, calib.restHipZ);
+      bones.Hips.rotation.y = -0.06 + sway * 0.04;
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.03, sway * 0.04, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.02, 0.06 + Math.sin(t * 0.8) * 0.06, 0);
-    if (bones.Neck) bones.Neck.rotation.y = Math.sin(t * 0.65) * 0.08;
+    if (bones.Spine) bones.Spine.rotation.set(0.02, sway * 0.04, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.015, 0.05 + Math.sin(t * 0.8) * 0.05, 0);
+    if (bones.Neck) bones.Neck.rotation.y = Math.sin(t * 0.65) * 0.07;
     if (bones.Head) {
-      bones.Head.rotation.y = Math.sin(t * 0.7) * 0.16;
-      bones.Head.rotation.x = Math.sin(t * 1.3) * 0.065;
-      bones.Head.rotation.z = Math.cos(t * 0.5) * 0.05;
+      bones.Head.rotation.y = Math.sin(t * 0.7) * 0.14;
+      bones.Head.rotation.x = Math.sin(t * 1.3) * 0.055;
+      bones.Head.rotation.z = Math.cos(t * 0.5) * 0.04;
     }
-    if (bones.RightShoulder) bones.RightShoulder.rotation.z = -0.05 - Math.sin(t) * 0.03;
+    if (bones.RightShoulder) bones.RightShoulder.rotation.z = -0.04 - Math.sin(t) * 0.025;
     if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.set(-0.46 + Math.sin(t) * 0.18, 0.12, -0.20);
+      bones.RightUpperArm.rotation.set(-0.42 + Math.sin(t) * 0.14, 0.16, -0.14);
     }
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.95 + Math.cos(t * 1.4) * 0.24;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.55 + Math.sin(t * 1.1) * 0.3;
-    if (bones.RightHand) bones.RightHand.rotation.x = Math.sin(t * 1.8) * 0.18;
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -0.96 + Math.cos(t * 1.4) * 0.20;
+    if (bones.RightHand) bones.RightHand.rotation.x = Math.sin(t * 1.8) * 0.14;
 
     if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(-0.26 + Math.cos(t * 0.8) * 0.10, -0.08, 0.14);
+      bones.LeftUpperArm.rotation.set(-0.28 + Math.cos(t * 0.8) * 0.10, -0.14, 0.12);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.68 + Math.sin(t * 1.1) * 0.14;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.42;
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.74 + Math.sin(t * 1.1) * 0.14;
 
-    // Open expressive fingers while speaking
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.04, 0.04, 0.04);
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.04, -0.04, -0.04);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.06;
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.05;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.02;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.08;
+
     setHandCurl(bones, 'Right', 0.18 + Math.max(0, Math.sin(t * 1.4)) * 0.22);
     setHandCurl(bones, 'Left', 0.26);
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
     return;
   }
 
   // =========================================================================
-  // 6. COMBAT READY (Tense RE4 / FFXV low-center guard stance)
+  // 6. COMBAT READY (Grounded boxing / tactical close-quarters guard stance)
   // =========================================================================
   if (clip === 'Combat_Ready') {
     const t = timeSec * 3.1;
     const bounce = Math.sin(t);
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.10 + bounce * 0.015, 0);
-      bones.Hips.rotation.set(0.08, -0.44, 0.03);
+      bones.Hips.position.set(0, baseHipY - 0.06 + bounce * 0.012, calib.restHipZ);
+      bones.Hips.rotation.set(0.06, -0.32, 0.02);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.09, 0.12, 0);
-    if (bones.Spine1) bones.Spine1.rotation.set(0.06, 0.10, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.07 + bounce * 0.018, 0.14, 0);
-    if (bones.Neck) bones.Neck.rotation.set(-0.10, 0.12, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.10, 0.24, -0.04);
+    if (bones.Spine) bones.Spine.rotation.set(0.08, 0.10, 0);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.05, 0.08, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.06 + bounce * 0.015, 0.12, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.08, 0.08, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.08, 0.16, -0.03);
 
-    // Wide grounded combat legs
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.46, 0.16, 0.14);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.62;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.18;
+    // Balanced grounded combat stance (both feet cleanly reaching the floor!)
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.10, 0.10);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.42;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
 
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.28, -0.14, -0.14);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.56;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.24;
-    if (bones.RightToeBase) bones.RightToeBase.rotation.x = -0.22;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.10, -0.10);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.26;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.44;
 
-    // Guarded fists up with breathing bounce
-    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.14, 0.08);
-    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.12, -0.06);
+    // Fists held tightly in front of jaw/cheekbones (classic guard!)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.12, 0.06);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.10, -0.05);
 
     if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(-0.88 + bounce * 0.04, -0.32, 0.26);
+      bones.LeftUpperArm.rotation.set(-0.82 + bounce * 0.04, -0.36, 0.16);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.25 - bounce * 0.04;
-    if (bones.LeftLowerArmTwist) bones.LeftLowerArmTwist.rotation.y = 0.45;
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.42 - bounce * 0.04;
 
     if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.set(-0.98 - bounce * 0.04, 0.36, -0.24);
+      bones.RightUpperArm.rotation.set(-0.76 - bounce * 0.04, 0.34, -0.14);
     }
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.32 + bounce * 0.04;
-    if (bones.RightLowerArmTwist) bones.RightLowerArmTwist.rotation.y = -0.45;
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.52 + bounce * 0.04;
 
     setHandCurl(bones, 'Left', 0.96, 0.90);
     setHandCurl(bones, 'Right', 0.96, 0.90);
-    compensateMakeHumanRestPose(bones, isMakeHumanRig);
+    finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
   }
 }

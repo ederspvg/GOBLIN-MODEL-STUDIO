@@ -6,6 +6,7 @@ import { GoogleGenAI } from '@google/genai';
 
 export type MakeHumanAssetSlot =
   | 'hair'
+  | 'eyebrows'
   | 'top'
   | 'outerwear'
   | 'bottom'
@@ -220,6 +221,10 @@ const PT_TO_EN_SYNONYMS: Record<string, string[]> = {
   colar: ['necklace', 'pendant', 'choker', 'chain'],
   brinco: ['earring', 'earrings', 'piercing'],
   barba: ['beard', 'goatee', 'stubble', 'mustache'],
+  sobrancelha: ['eyebrow', 'eyebrows', 'brow', 'brows', 'stylized', 'mind'],
+  sobrancelhas: ['eyebrow', 'eyebrows', 'brow', 'brows', 'stylized', 'mind'],
+  espessa: ['thick', 'stylized', 'mind', 'eyebrows'],
+  arqueada: ['arched', 'thin', 'mind', 'eyebrows'],
   cabelo: ['hair', 'hairstyle', 'wig'],
   penteado: ['hair', 'hairstyle'],
   longo: ['long', 'flowing', 'wavy', 'straight'],
@@ -1231,6 +1236,7 @@ export interface AiWardrobeMatchResponse {
 
 const SLOT_LABELS_PT: Record<MakeHumanAssetSlot, string> = {
   hair: 'Cabelo / Penteado',
+  eyebrows: 'Sobrancelhas',
   top: 'Blusa / Camisa',
   outerwear: 'Casaco / Jaqueta',
   bottom: 'Calça / Saia',

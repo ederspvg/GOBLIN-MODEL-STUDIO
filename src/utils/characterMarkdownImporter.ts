@@ -98,6 +98,7 @@ function parseSlotFromText(raw: unknown): string {
   const s = String(raw || '').toLowerCase();
   const allowed = new Set([
     'hair',
+    'eyebrows',
     'outerwear',
     'top',
     'bottom',
@@ -110,6 +111,7 @@ function parseSlotFromText(raw: unknown): string {
     'accessory',
   ]);
   if (allowed.has(s)) return s;
+  if (s.includes('sobrancelh') || s.includes('eyebrow') || s.includes('brow')) return 'eyebrows';
   if (s.includes('cabelo') || s.includes('hair')) return 'hair';
   if (s.includes('casaco') || s.includes('coat') || s.includes('jacket') || s.includes('outer')) return 'outerwear';
   if (s.includes('calca') || s.includes('calça') || s.includes('pant') || s.includes('trouser') || s.includes('skirt')) return 'bottom';
@@ -282,6 +284,30 @@ export function parseCharacterBlueprintMarkdown(markdownText: string): ParsedCha
     }
   }
 
+  // MakeHuman CC0 eye shape preset & targets
+  const eyeShapeObj = asObj(eyes.shape);
+  if (eyeShapeObj) {
+    if (typeof eyeShapeObj.preset === 'string') mergedMorphInput.eye_shape_preset = eyeShapeObj.preset;
+    const eyeShapeKeys = [
+      'eye_opening',
+      'eye_upper_lid',
+      'eye_lower_lid',
+      'eye_outer_corner',
+      'eye_inner_corner',
+      'eye_epicanthus',
+      'eye_fold_height',
+      'eye_fold_shape',
+      'eye_depth',
+      'eye_bags',
+      'eye_vertical_pos',
+    ] as const;
+    for (const k of eyeShapeKeys) {
+      if (eyeShapeObj[k] !== undefined) {
+        mergedMorphInput[k] = asNum(eyeShapeObj[k], 0);
+      }
+    }
+  }
+
   // Procedural hair fallback info
   if (hairObj.source === 'procedural_studio_preview_only') {
     if (typeof hairObj.code === 'string') mergedMorphInput.hair_style = hairObj.code;
@@ -301,6 +327,10 @@ export function parseCharacterBlueprintMarkdown(markdownText: string): ParsedCha
     frown_anger: Math.max(
       0,
       Math.min(1, asNum(exprRaw.frown_anger, DEFAULT_FACIAL_EXPRESSIONS.frown_anger))
+    ),
+    brow_tension: Math.max(
+      0,
+      Math.min(1, asNum(exprRaw.brow_tension, DEFAULT_FACIAL_EXPRESSIONS.brow_tension ?? 0.35))
     ),
     surprise: Math.max(0, Math.min(1, asNum(exprRaw.surprise, DEFAULT_FACIAL_EXPRESSIONS.surprise))),
     sneer: Math.max(0, Math.min(1, asNum(exprRaw.sneer, DEFAULT_FACIAL_EXPRESSIONS.sneer))),

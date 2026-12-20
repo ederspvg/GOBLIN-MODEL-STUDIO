@@ -66,9 +66,10 @@ export function loadMakeHumanAssets(): Promise<MakeHumanAssetData> {
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const [metaRes, binRes] = await Promise.all([
+    const [metaRes, binRes, eyeTargetsRes] = await Promise.all([
       fetch('/assets/makehuman/makehuman_cc0_meta.json'),
       fetch('/assets/makehuman/makehuman_cc0_data.bin'),
+      fetch('/assets/makehuman/makehuman_cc0_eye_targets.json').catch(() => null),
     ]);
     if (!metaRes.ok || !binRes.ok) {
       throw new Error(`Falha ao carregar malha base CC0 (${metaRes.status}/${binRes.status})`);
@@ -88,6 +89,26 @@ export function loadMakeHumanAssets(): Promise<MakeHumanAssetData> {
         indices: makeU16(t.indices),
         deltas: makeI16(t.deltas),
       };
+    }
+
+    // Merge official MakeHuman CC0 bilateral eye shape targets (makehuman/data/targets/eyes/*)
+    if (eyeTargetsRes && eyeTargetsRes.ok) {
+      try {
+        const eyePack = (await eyeTargetsRes.json()) as {
+          targets?: Record<string, { count: number; indices: number[]; deltas: number[] }>;
+        };
+        if (eyePack && eyePack.targets) {
+          for (const [k, t] of Object.entries(eyePack.targets)) {
+            targets[k] = {
+              count: t.count,
+              indices: new Uint16Array(t.indices),
+              deltas: new Int16Array(t.deltas),
+            };
+          }
+        }
+      } catch {
+        // Non-fatal: base targets still work even if extra eye pack is absent
+      }
     }
 
     const parsed: MakeHumanAssetData = {
@@ -466,6 +487,23 @@ export function evaluateMakeHumanMorphology(
   applyBiTarget('nose_wide', 'nose_narrow', (mp.nose_width - 1.0) * 2.1 + (isAnime ? -0.25 : 0));
   applyBiTarget('eye_large', 'eye_small', (mp.eye_size - 1.0) * 2.2 + (isAnime ? 0.55 : isCartoon ? 0.30 : 0));
   applyBiTarget('eye_tilt_up', 'eye_tilt_down', mp.eye_tilt * 1.5);
+  // Official MakeHuman CC0 eye shape targets (eyelids, corners, epicanthus, eyefold, depth, bags, spacing, height)
+  applyBiTarget('eye_trans_out', 'eye_trans_in', (mp.eye_spacing - 1.0) * 3.0);
+  applyBiTarget('eye_trans_up', 'eye_trans_down', mp.eye_vertical_pos ?? 0, 1.05);
+  applyBiTarget('eye_height1_incr', 'eye_height1_decr', mp.eye_opening ?? 0, 1.15);
+  applyBiTarget('eye_height2_incr', 'eye_height2_decr', mp.eye_upper_lid ?? 0, 1.15);
+  applyBiTarget('eye_height3_incr', 'eye_height3_decr', mp.eye_lower_lid ?? 0, 1.15);
+  applyBiTarget('eye_corner1_up', 'eye_corner1_down', mp.eye_outer_corner ?? 0, 1.15);
+  applyBiTarget('eye_corner2_up', 'eye_corner2_down', mp.eye_inner_corner ?? 0, 1.15);
+  applyBiTarget('eye_epicanthus_in', 'eye_epicanthus_out', mp.eye_epicanthus ?? 0, 1.2);
+  applyBiTarget('eye_eyefold_up', 'eye_eyefold_down', mp.eye_fold_height ?? 0, 1.2);
+  applyBiTarget('eye_eyefold_convex', 'eye_eyefold_concave', mp.eye_fold_shape ?? 0, 1.15);
+  applyBiTarget('eye_push1_out', 'eye_push1_in', mp.eye_depth ?? 0, 1.15);
+  if ((mp.eye_bags ?? 0) > 0.01) {
+    const bagW = clamp(mp.eye_bags ?? 0, 0, 1.2);
+    addTarget('eye_bag_incr', bagW * 1.1);
+    addTarget('eye_bag_out', bagW * 0.7);
+  }
   applyBiTarget('mouth_wide', 'mouth_narrow', (mp.mouth_width - 1.0) * 2.0);
   applyBiTarget('lip_full', 'lip_thin', (mp.lip_fullness - 1.0) * 2.0);
   applyBiTarget('ear_large', 'ear_small', (mp.ear_size - 1.0) * 2.2);
