@@ -66,10 +66,11 @@ const MH_POSE_CATEGORY_TABS: Array<{ id: MhPoseCategory; label: string }> = [
 const GAMEPLAY_CATEGORIES: Array<AnimationCategory | 'all'> = [
   'all',
   'locomotion',
+  'melee_combat',
+  'stylish_poses',
   'stealth_acrobatics',
   'climbing',
   'water_diving',
-  'melee_combat',
   'firearms',
   'melee_weapons',
   'vehicles',

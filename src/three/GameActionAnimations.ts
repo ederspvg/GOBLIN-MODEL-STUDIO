@@ -23,12 +23,13 @@ export interface GameAnimationMeta {
 }
 
 export const ANIMATION_CATEGORY_LABELS: Record<AnimationCategory | 'all', string> = {
-  all: 'Todas (42)',
+  all: 'Todas (52)',
   locomotion: 'Locomoção & Fuga',
+  melee_combat: 'Luta Corpo a Corpo',
+  stylish_poses: 'Poses JoJo & Fashion',
   stealth_acrobatics: 'Furtivo, Salto & Rolamento',
   climbing: 'Escalada & Beiradas',
   water_diving: 'Água & Mergulho',
-  melee_combat: 'Luta Corpo a Corpo',
   firearms: 'Armas de Fogo',
   melee_weapons: 'Armas Brancas',
   vehicles: 'Pilotagem Veículos',
@@ -40,6 +41,7 @@ export const GAME_ANIMATION_CATALOG: GameAnimationMeta[] = [
   { id: 'T_Pose', label: 'A-Pose (Escultura / Bind)', category: 'locomotion', durationSec: 1.0, loop: false, prop: 'none' },
   { id: 'Idle_Breathing', label: 'Idle Respiração (Exploração)', category: 'locomotion', durationSec: 3.3, loop: true, prop: 'none', defaultExport: true },
   { id: 'Walk_Cycle', label: 'Caminhada Confiante', category: 'locomotion', durationSec: 1.04, loop: true, prop: 'none', defaultExport: true },
+  { id: 'Walk_Feminine_Catwalk', label: 'Caminhada Feminina / Passarela', category: 'locomotion', durationSec: 1.12, loop: true, prop: 'none' },
   { id: 'Run_Cycle', label: 'Corrida Atlética (FFXV)', category: 'locomotion', durationSec: 0.68, loop: true, prop: 'none', defaultExport: true },
   { id: 'Sprint_Panic_Flee', label: 'Fuga em Pânico (Olhando p/ Trás)', category: 'locomotion', durationSec: 0.62, loop: true, prop: 'none', defaultExport: true },
   { id: 'Exhausted_Injured_Walk', label: 'Caminhada Ferida / Mancando (RE4)', category: 'locomotion', durationSec: 1.45, loop: true, prop: 'none' },
@@ -67,29 +69,40 @@ export const GAME_ANIMATION_CATALOG: GameAnimationMeta[] = [
   { id: 'Dive_Plunge_Entry', label: 'Mergulho de Ponta (Saltar na Água)', category: 'water_diving', durationSec: 1.4, loop: true, prop: 'none' },
 
   // 5. Combate Corpo a Corpo & Luta
-  { id: 'Combat_Ready', label: 'Guarda de Combate (RE4 / FFXV)', category: 'melee_combat', durationSec: 2.0, loop: true, prop: 'none', defaultExport: true },
-  { id: 'Melee_Punch_Combo', label: 'Combo de Socos (Jab + Direto + Gancho)', category: 'melee_combat', durationSec: 1.25, loop: true, prop: 'none', defaultExport: true },
-  { id: 'Melee_Roundhouse_Kick', label: 'Chute Giratório / Frontal', category: 'melee_combat', durationSec: 1.15, loop: true, prop: 'none' },
-  { id: 'Combat_Block_Guard', label: 'Bloqueio / Defesa Fechada', category: 'melee_combat', durationSec: 1.8, loop: true, prop: 'none' },
-  { id: 'Combat_Dodge_Step', label: 'Esquiva Lateral Rápida', category: 'melee_combat', durationSec: 0.9, loop: true, prop: 'none' },
+  { id: 'Combat_Ready', label: 'Guarda de Combate (Boxe / MMA)', category: 'melee_combat', durationSec: 2.0, loop: true, prop: 'none', defaultExport: true },
+  { id: 'Melee_Punch_Combo', label: 'Combo de Socos (Jab + Direto + Gancho)', category: 'melee_combat', durationSec: 1.38, loop: true, prop: 'none', defaultExport: true },
+  { id: 'Melee_Roundhouse_Kick', label: 'Chute Circular Alto (Roundhouse)', category: 'melee_combat', durationSec: 1.22, loop: true, prop: 'none' },
+  { id: 'Melee_Uppercut_Finisher', label: 'Gancho Ascendente (Uppercut Finalizador)', category: 'melee_combat', durationSec: 1.18, loop: true, prop: 'none' },
+  { id: 'Melee_Spinning_Back_Kick', label: 'Chute Giratório 360° (Back Kick)', category: 'melee_combat', durationSec: 1.28, loop: true, prop: 'none' },
+  { id: 'Combat_Block_Guard', label: 'Bloqueio / Defesa Fechada (Absorção)', category: 'melee_combat', durationSec: 1.8, loop: true, prop: 'none' },
+  { id: 'Combat_Dodge_Step', label: 'Esquiva de Boxe (Slip & Bob-and-Weave)', category: 'melee_combat', durationSec: 1.05, loop: true, prop: 'none' },
+  { id: 'Combat_Taunt_Challenge', label: 'Provocação de Luta ("Vem Pra Cima")', category: 'melee_combat', durationSec: 2.1, loop: true, prop: 'none' },
 
-  // 6. Armas de Fogo
+  // 6. Poses Estilo JoJo & Fashion / Jogo de Luta
+  { id: 'Pose_JoJo_Menacing', label: 'Pose JoJo: Apontar Ameaçador (Jotaro / Dio)', category: 'stylish_poses', durationSec: 3.2, loop: true, prop: 'none' },
+  { id: 'Pose_JoJo_Hand_Face', label: 'Pose JoJo: Mão no Rosto (Jonathan / Caesar)', category: 'stylish_poses', durationSec: 3.4, loop: true, prop: 'none' },
+  { id: 'Pose_JoJo_Back_Arch', label: 'Pose JoJo: Arco Dramático (Giorno / Killer Queen)', category: 'stylish_poses', durationSec: 3.4, loop: true, prop: 'none' },
+  { id: 'Pose_Fashion_Runway_Hip', label: 'Pose Fashion: Passarela & Quadril', category: 'stylish_poses', durationSec: 3.2, loop: true, prop: 'none' },
+  { id: 'Pose_Fashion_Vogue_Frame', label: 'Pose Fashion: Moldura Editorial (Vogue)', category: 'stylish_poses', durationSec: 3.2, loop: true, prop: 'none' },
+  { id: 'Pose_Fighting_Victory', label: 'Pose Vitória: Jogo de Luta (Finalizador)', category: 'stylish_poses', durationSec: 3.0, loop: true, prop: 'none' },
+
+  // 7. Armas de Fogo
   { id: 'Pistol_Aim_Shoot', label: 'Pistola: Mirar & Atirar (Recuo)', category: 'firearms', durationSec: 1.1, loop: true, prop: 'pistol', defaultExport: true },
   { id: 'Rifle_Aim_Shoot', label: 'Rifle / Escopeta: Mirar & Atirar', category: 'firearms', durationSec: 1.2, loop: true, prop: 'rifle', defaultExport: true },
   { id: 'Weapon_Reload', label: 'Recarregar Arma (Troca de Pente)', category: 'firearms', durationSec: 1.6, loop: true, prop: 'pistol' },
   { id: 'Cover_Peek_Shoot', label: 'Cobertura na Parede & Atirar', category: 'firearms', durationSec: 2.1, loop: true, prop: 'pistol' },
 
-  // 7. Armas Brancas
+  // 8. Armas Brancas
   { id: 'Blade_Slash_Combo', label: 'Faca / Espada: Corte Duplo', category: 'melee_weapons', durationSec: 1.15, loop: true, prop: 'blade', defaultExport: true },
   { id: 'Heavy_Axe_Swing', label: 'Machado / Bastão: Golpe Pesado', category: 'melee_weapons', durationSec: 1.4, loop: true, prop: 'axe' },
   { id: 'Stealth_Takedown', label: 'Abate Furtivo por Trás', category: 'melee_weapons', durationSec: 1.5, loop: true, prop: 'blade' },
 
-  // 8. Pilotagem de Veículos
+  // 9. Pilotagem de Veículos
   { id: 'Drive_Car_Steer', label: 'Dirigir Carro (Volante + Marcha)', category: 'vehicles', durationSec: 2.4, loop: true, prop: 'steering_wheel', defaultExport: true },
   { id: 'Ride_Motorcycle', label: 'Pilotar Moto (Curva Inclinada)', category: 'vehicles', durationSec: 2.2, loop: true, prop: 'none' },
   { id: 'Pilot_Boat_Helm', label: 'Pilotar Barco / Lancha (Em Pé)', category: 'vehicles', durationSec: 2.4, loop: true, prop: 'steering_wheel' },
 
-  // 9. Equipamentos, Investigação & Diálogo
+  // 10. Equipamentos, Investigação & Diálogo
   { id: 'Photo_Camera_Shoot', label: 'Câmera Fotográfica (Enquadrar + Click)', category: 'equipment', durationSec: 2.2, loop: true, prop: 'camera', defaultExport: true },
   { id: 'Smartphone_Inspect', label: 'Celular (Digitar / Mensagem / Mapa)', category: 'equipment', durationSec: 2.6, loop: true, prop: 'smartphone', defaultExport: true },
   { id: 'Flashlight_Search', label: 'Lanterna Tática (Alan Wake / Noir)', category: 'equipment', durationSec: 2.6, loop: true, prop: 'flashlight', defaultExport: true },
@@ -149,8 +162,99 @@ function setTriggerHand(bones: BonesMap, side: 'Left' | 'Right', recoil = 0): vo
 }
 
 /**
- * Evaluates the 35 extended 3D exploration/action/horror gameplay animations onto the 53-bone rig.
- * Returns true if handled (otherwise caller runs the original 7 core animations).
+ * Asymmetric martial-arts snap envelope over local phase t in [0, 1]:
+ * fast explosive acceleration -> crisp impact peak -> elastic return to guard.
+ */
+function strikeEnvelope(t: number, peakAt = 0.30, hold = 0.14): number {
+  if (t <= 0 || t >= 1) return 0;
+  if (t < peakAt) {
+    const k = t / peakAt;
+    return 1 - (1 - k) * (1 - k) * (1 - k);
+  }
+  if (t < peakAt + hold) {
+    return 1;
+  }
+  const k = (t - peakAt - hold) / Math.max(1e-4, 1 - peakAt - hold);
+  return 0.5 * (1 + Math.cos(k * Math.PI));
+}
+
+function smoothWindow(u: number, start: number, end: number): number {
+  if (u <= start || u >= end) return 0;
+  return (u - start) / (end - start);
+}
+
+type StylizedHandStyle = 'graceful' | 'jojo_point' | 'jojo_spread' | 'beckon';
+
+function setStylizedHand(
+  bones: BonesMap,
+  side: 'Left' | 'Right',
+  style: StylizedHandStyle,
+  wavePhase = 0
+): void {
+  const s = side === 'Left' ? 1 : -1;
+  if (style === 'graceful') {
+    // Soft editorial / runway cascading fingers (index straightest, pinky gently curved)
+    const curls = { Index: 0.10, Middle: 0.18, Ring: 0.28, Pinky: 0.38 };
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky'] as const) {
+      const c = curls[finger];
+      if (bones[`${side}${finger}1`]) bones[`${side}${finger}1`].rotation.z = -s * c * 0.72;
+      if (bones[`${side}${finger}2`]) bones[`${side}${finger}2`].rotation.z = -s * c * 0.85;
+      if (bones[`${side}${finger}3`]) bones[`${side}${finger}3`].rotation.z = -s * c * 0.65;
+    }
+    if (bones[`${side}Thumb1`]) {
+      bones[`${side}Thumb1`].rotation.x = 0.12;
+      bones[`${side}Thumb1`].rotation.z = -s * 0.14;
+    }
+    return;
+  }
+
+  if (style === 'jojo_point') {
+    // Iconic Jotaro / Dio dramatic pointing hand: index straight & locked, other 3 curled tight!
+    setHandCurl(bones, side, 0.96, 0.78);
+    if (bones[`${side}Index1`]) bones[`${side}Index1`].rotation.z = 0;
+    if (bones[`${side}Index2`]) bones[`${side}Index2`].rotation.z = 0;
+    if (bones[`${side}Index3`]) bones[`${side}Index3`].rotation.z = 0;
+    if (bones[`${side}Thumb1`]) {
+      bones[`${side}Thumb1`].rotation.x = 0.15;
+      bones[`${side}Thumb1`].rotation.z = -s * 0.24;
+    }
+    return;
+  }
+
+  if (style === 'jojo_spread') {
+    // Theatrical fanned/arched JoJo pose fingers (Jonathan / Caesar / Giorno)
+    const curls = { Index: 0.08, Middle: 0.14, Ring: 0.26, Pinky: 0.16 };
+    const splays = { Index: 0.18, Middle: 0.05, Ring: -0.07, Pinky: -0.20 };
+    for (const finger of ['Index', 'Middle', 'Ring', 'Pinky'] as const) {
+      const c = curls[finger];
+      if (bones[`${side}${finger}1`]) {
+        bones[`${side}${finger}1`].rotation.set(splays[finger], 0, -s * c * 0.65);
+      }
+      if (bones[`${side}${finger}2`]) bones[`${side}${finger}2`].rotation.z = -s * c * 0.85;
+      if (bones[`${side}${finger}3`]) bones[`${side}${finger}3`].rotation.z = -s * c * 0.60;
+    }
+    if (bones[`${side}Thumb1`]) {
+      bones[`${side}Thumb1`].rotation.set(0.28, 0, s * 0.10);
+    }
+    return;
+  }
+
+  // 'beckon': fighting-game "bring it on" beckoning curl wave
+  const curlAmt = 0.16 + 0.72 * Math.max(0, Math.sin(wavePhase));
+  for (const finger of ['Index', 'Middle', 'Ring', 'Pinky'] as const) {
+    if (bones[`${side}${finger}1`]) bones[`${side}${finger}1`].rotation.z = -s * curlAmt * 0.80;
+    if (bones[`${side}${finger}2`]) bones[`${side}${finger}2`].rotation.z = -s * curlAmt * 1.05;
+    if (bones[`${side}${finger}3`]) bones[`${side}${finger}3`].rotation.z = -s * curlAmt * 0.85;
+  }
+  if (bones[`${side}Thumb1`]) {
+    bones[`${side}Thumb1`].rotation.x = 0.18;
+    bones[`${side}Thumb1`].rotation.z = -s * 0.25;
+  }
+}
+
+/**
+ * Evaluates extended full-body gameplay, combat, locomotion, and stylish pose animations
+ * onto the 53-bone canonical rig. Returns true if handled.
  */
 export function applyExtendedGameAnimation(
   bones: BonesMap,
@@ -161,6 +265,80 @@ export function applyExtendedGameAnimation(
   // =========================================================================
   // LOCOMOÇÃO & FUGA
   // =========================================================================
+  if (clip === 'Walk_Feminine_Catwalk') {
+    const u = (timeSec * (1 / 1.12)) % 1;
+    const uR = (u + 0.5) % 1;
+    const tau = u * Math.PI * 2;
+
+    // Straighter runway stance knee + pointed catwalk ankle roll + narrow centerline footfall
+    const thighKeys = [-0.42, -0.10, 0.18, 0.36, 0.24, -0.06, -0.44, -0.48];
+    const kneeKeys  = [ 0.05,  0.14, 0.06, 0.22, 0.78,  0.96,  0.52,  0.10];
+    const ankleKeys = [-0.08,  0.04, 0.10, 0.38, 0.32,  0.06,  0.00, -0.08];
+    const toeKeys   = [ 0.00,  0.00, -0.12, -0.44, -0.14, 0.00, 0.00, 0.00];
+
+    const lThigh = sampleCyclic(u, thighKeys);
+    const lKnee = sampleCyclic(u, kneeKeys);
+    const lAnkle = sampleCyclic(u, ankleKeys);
+    const lToe = sampleCyclic(u, toeKeys);
+
+    const rThigh = sampleCyclic(uR, thighKeys);
+    const rKnee = sampleCyclic(uR, kneeKeys);
+    const rAnkle = sampleCyclic(uR, ankleKeys);
+    const rToe = sampleCyclic(uR, toeKeys);
+
+    // Expressive feminine figure-8 hip sway & stance-side hip pop (Rz > 0 lifts Left hip)
+    const hipSway = Math.sin(tau) * 0.044;
+    const hipYaw = -Math.cos(tau) * 0.165;
+    const hipRoll = Math.sin(tau) * 0.115;
+
+    if (bones.Hips) {
+      bones.Hips.position.set(hipSway, baseHipY, 0);
+      bones.Hips.rotation.set(0.055, hipYaw, hipRoll);
+    }
+
+    // Poised lumbar S-curve & counter-rotation keeping shoulders level & gliding smoothly
+    if (bones.Spine) bones.Spine.rotation.set(-0.048, -hipYaw * 0.42, -hipRoll * 0.62);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.032, -hipYaw * 0.44, -hipRoll * 0.34);
+    if (bones.Chest) bones.Chest.rotation.set(-0.020, -hipYaw * 0.48, -hipRoll * 0.20);
+    if (bones.UpperChest) bones.UpperChest.rotation.set(-0.010, -hipYaw * 0.28, 0);
+    if (bones.Neck) bones.Neck.rotation.set(0.025, hipYaw * 0.34, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.030, hipYaw * 0.38, -hipRoll * 0.14);
+
+    // Adducted catwalk leg placement toward centerline (never intersecting knees)
+    const lAdduct = -0.058 - Math.cos(tau) * 0.014;
+    const rAdduct = 0.058 + Math.cos(tau) * 0.014;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(lThigh, 0.055, lAdduct);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = lKnee;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = lAnkle;
+    if (bones.LeftToeBase) bones.LeftToeBase.rotation.x = lToe;
+
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(rThigh, -0.055, rAdduct);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = rKnee;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = rAnkle;
+    if (bones.RightToeBase) bones.RightToeBase.rotation.x = rToe;
+
+    // Graceful relaxed arm carriage slightly sweeping behind the hip line
+    const armKeys = [0.28, 0.20, -0.02, -0.22, -0.26, -0.14, 0.08, 0.25];
+    const elbowKeys = [-0.22, -0.26, -0.34, -0.44, -0.46, -0.36, -0.26, -0.22];
+    const lArm = sampleCyclic(u, armKeys);
+    const rArm = sampleCyclic(uR, armKeys);
+
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -lArm * 0.10, 0.015);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, rArm * 0.10, -0.015);
+
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(lArm, 0.04, 0.075 + Math.max(0, hipSway) * 0.45);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(sampleCyclic(u, elbowKeys), -0.12, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(0.08 + lArm * 0.16, 0, -0.10);
+
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(rArm, -0.04, -0.075 - Math.max(0, -hipSway) * 0.45);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(sampleCyclic(uR, elbowKeys), 0.12, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(0.08 + rArm * 0.16, 0, 0.10);
+
+    setStylizedHand(bones, 'Left', 'graceful');
+    setStylizedHand(bones, 'Right', 'graceful');
+    return true;
+  }
+
   if (clip === 'Sprint_Panic_Flee') {
     const u = (timeSec * 1.62) % 1;
     const uR = (u + 0.5) % 1;
@@ -676,132 +854,375 @@ export function applyExtendedGameAnimation(
   }
 
   // =========================================================================
-  // COMBATE CORPO A CORPO & LUTA
+  // COMBATE CORPO A CORPO & LUTA (Biomechanical Kinetic-Chain Upgrades)
   // =========================================================================
   if (clip === 'Melee_Punch_Combo') {
-    const u = (timeSec * 0.80) % 1;
-    // 0..0.33: Left Jab | 0.33..0.66: Right Cross | 0.66..1.0: Left Hook
-    const jab = u < 0.33 ? Math.sin((u / 0.33) * Math.PI) : 0;
-    const cross = u >= 0.33 && u < 0.66 ? Math.sin(((u - 0.33) / 0.33) * Math.PI) : 0;
-    const hook = u >= 0.66 ? Math.sin(((u - 0.66) / 0.34) * Math.PI) : 0;
-    const twist = -0.35 + jab * 0.45 - cross * 0.85 + hook * 0.95;
+    const u = (timeSec * (1 / 1.38)) % 1;
+    // 3-hit orthodox combo with fast snap, hip/foot pivot, and tight cheek guard!
+    const jab = strikeEnvelope(smoothWindow(u, 0.02, 0.30), 0.28, 0.12);
+    const cross = strikeEnvelope(smoothWindow(u, 0.31, 0.64), 0.30, 0.14);
+    const hookLoad = strikeEnvelope(smoothWindow(u, 0.58, 0.76), 0.55, 0.10);
+    const hook = strikeEnvelope(smoothWindow(u, 0.66, 0.98), 0.30, 0.14);
+
+    // Hip yaw: negative = bladed orthodox stance (left side forward); positive = right hip drives forward
+    const hipYaw = -0.44 - jab * 0.10 + cross * 0.66 + hookLoad * 0.18 - hook * 0.54;
+    const chestYaw = 0.14 - jab * 0.18 + cross * 0.38 + hookLoad * 0.14 - hook * 0.62;
+    const stepZ = jab * 0.06 + cross * 0.09 + hook * 0.06;
+    const weightX = -cross * 0.025 + hook * 0.04;
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.11, (jab + cross + hook) * 0.06);
-      bones.Hips.rotation.set(0.10, twist * 0.45, 0);
+      bones.Hips.position.set(weightX, baseHipY - 0.085 - (cross + hook) * 0.02, stepZ);
+      bones.Hips.rotation.set(0.08 + cross * 0.04, hipYaw, hook * 0.06 - cross * 0.04);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.08, twist * 0.35, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.08, twist * 0.65, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.10, -twist * 0.72, 0);
+    if (bones.Spine) bones.Spine.rotation.set(0.08, chestYaw * 0.35, 0);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.06, chestYaw * 0.35, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.07 + (jab + cross) * 0.03, chestYaw * 0.55, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.08, -(hipYaw + chestYaw) * 0.35, 0);
+    if (bones.Head) bones.Head.rotation.set(0.05, -(hipYaw + chestYaw) * 0.58, -0.03);
 
-    // Left arm (jab + hook)
+    // Shoulder protraction drives reach cleanly along target line
+    if (bones.LeftShoulder) {
+      bones.LeftShoulder.rotation.set(0, -0.14 - jab * 0.24 - hook * 0.20, 0.10 + jab * 0.06 + hook * 0.10);
+    }
+    if (bones.RightShoulder) {
+      bones.RightShoulder.rotation.set(0, 0.12 + cross * 0.26, -0.08 - cross * 0.08);
+    }
+
+    // LEFT ARM: orthodox guard -> dead-straight jab (+Z) -> horizontal high-elbow left hook!
     if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(
-        -0.95 - jab * 0.55 - hook * 0.45,
-        -0.25 + hook * 0.85,
-        0.25 + hook * 0.65
-      );
+      const lPitch = -0.94 - jab * 0.62 - hook * 0.52;
+      // Exact centerline jab aim + crisp sweeping left hook across target!
+      const lYaw = -0.18 + jab * 0.62 + hookLoad * 0.55 - hook * 0.16;
+      const lAbduct = 0.12 - jab * 0.06 + hook * 0.62 + hookLoad * 0.24;
+      bones.LeftUpperArm.rotation.set(lPitch, lYaw, lAbduct);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.35 + jab * 1.15;
+    if (bones.LeftLowerArm) {
+      const lElbow = -1.26 + jab * 1.20 - hook * 0.18;
+      const lPronate = -0.22 - jab * 0.48 - hook * 0.35;
+      bones.LeftLowerArm.rotation.set(lElbow, lPronate, 0);
+    }
 
-    // Right arm (cross)
+    // RIGHT ARM: tight cheek guard -> explosive straight right cross dead-center (+Z)!
     if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.set(-1.02 - cross * 0.55, 0.30 - cross * 0.25, -0.24);
+      const rPitch = -0.78 - cross * 0.80;
+      const rYaw = 0.24 - cross * 1.02;
+      const rAbduct = -0.10 + cross * 0.06;
+      bones.RightUpperArm.rotation.set(rPitch, rYaw, rAbduct);
     }
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.42 + cross * 1.24;
+    if (bones.RightLowerArm) {
+      const rElbow = -1.58 + cross * 1.52;
+      const rPronate = 0.25 + cross * 0.48;
+      bones.RightLowerArm.rotation.set(rElbow, rPronate, 0);
+    }
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.36, 0.10, 0.12);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.44;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.20, -0.10, -0.12);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.22;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.42;
-    setHandCurl(bones, 'Left', 0.98, 0.92);
-    setHandCurl(bones, 'Right', 0.98, 0.92);
+    // Active boxing footwork: lead leg steps & plants; rear heel pivots sharply on cross!
+    if (bones.LeftUpperLeg) {
+      bones.LeftUpperLeg.rotation.set(-0.38 - jab * 0.12 - hook * 0.08, 0.12 + hook * 0.24, 0.11);
+    }
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.48 + jab * 0.10 + hook * 0.12;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.10;
+
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(0.22 + cross * 0.10, -0.14 - cross * 0.34, -0.11);
+    }
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.34 + cross * 0.08;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.52 - cross * 0.16;
+    if (bones.RightToeBase) bones.RightToeBase.rotation.x = -0.14 - cross * 0.16;
+
+    setHandCurl(bones, 'Left', 0.98, 0.94);
+    setHandCurl(bones, 'Right', 0.98, 0.94);
     return true;
   }
 
   if (clip === 'Melee_Roundhouse_Kick') {
-    const u = (timeSec * 0.86) % 1;
-    const kick = Math.sin(u * Math.PI);
-    const snap = Math.max(0, Math.sin(((u - 0.15) / 0.70) * Math.PI));
+    const u = (timeSec * (1 / 1.22)) % 1;
+    // Authentic 4-phase martial-arts high roundhouse: pivot -> high chamber -> horizontal whip -> rechamber!
+    const lift = strikeEnvelope(smoothWindow(u, 0.06, 0.94), 0.38, 0.16);
+    const snap = strikeEnvelope(smoothWindow(u, 0.30, 0.76), 0.34, 0.14);
+
+    // Positive Hips.y turns RIGHT hip OVER toward target (+Z); negative Hips.z leans torso LEFT for high kick!
+    if (bones.Hips) {
+      bones.Hips.position.set(0.10 * lift, baseHipY - 0.04 + lift * 0.03, 0.05 * snap);
+      bones.Hips.rotation.set(-0.14 * lift, -0.34 + lift * 1.48, -0.46 * lift);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(0.06, -0.18 * lift, 0.10 * lift);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.04, -0.18 * lift, 0.08 * lift);
+    if (bones.Chest) bones.Chest.rotation.set(0.06, -0.34 * lift, 0.10 * lift);
+    // Head spots target straight ahead (+Z) throughout the kick
+    if (bones.Neck) bones.Neck.rotation.set(-0.04, -0.22 * lift, 0.08 * lift);
+    if (bones.Head) bones.Head.rotation.set(0.04, -0.44 * lift, 0.14 * lift);
+
+    // Standing left leg pivots cleanly outward under load
+    if (bones.LeftUpperLeg) {
+      bones.LeftUpperLeg.rotation.set(-0.22 + 0.14 * lift, -0.55 * lift, 0.10 + 0.12 * lift);
+    }
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.30 - 0.18 * lift;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
+
+    // Right kicking leg: chambers knee high & sideways -> whips shin horizontally at chest/head height!
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(
+        0.18 - lift * 1.88,
+        -0.12 - lift * 0.22,
+        -0.10 - lift * 0.68
+      );
+    }
+    if (bones.RightLowerLeg) {
+      const chamberKnee = 0.28 + lift * 1.50;
+      bones.RightLowerLeg.rotation.x = Math.max(0.06, chamberKnee - snap * 1.60);
+    }
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.32 + lift * 0.42 + snap * 0.56;
+
+    // Martial-arts arm counterbalance: right arm whips down/back for torque, left hand guards chin!
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.92, -0.22, 0.18 + lift * 0.12);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.42;
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(-0.78 + lift * 1.18 + snap * 0.25, 0.20 - lift * 0.25, -0.14 - lift * 0.36);
+    }
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.48 + lift * 0.85;
+
+    setHandCurl(bones, 'Left', 0.96, 0.90);
+    setHandCurl(bones, 'Right', 0.96, 0.90);
+    return true;
+  }
+
+  if (clip === 'Melee_Uppercut_Finisher') {
+    const u = (timeSec * (1 / 1.18)) % 1;
+    // Deep coil dip -> explosive rising rear uppercut driving FORWARD & UPWARD under opponent's chin!
+    const coil = strikeEnvelope(smoothWindow(u, 0.02, 0.44), 0.55, 0.08);
+    const rise = strikeEnvelope(smoothWindow(u, 0.28, 0.92), 0.26, 0.16);
+
+    const hipYaw = -0.44 - coil * 0.24 + rise * 0.72;
+    const chestYaw = 0.14 - coil * 0.16 + rise * 0.44;
 
     if (bones.Hips) {
-      bones.Hips.position.set(-0.08 * kick, baseHipY - 0.06, 0);
-      bones.Hips.rotation.set(-0.14 * kick, -1.25 * kick, -0.45 * kick);
+      bones.Hips.position.set(
+        -coil * 0.04 + rise * 0.02,
+        baseHipY - 0.08 - coil * 0.14 + rise * 0.09,
+        rise * 0.10
+      );
+      bones.Hips.rotation.set(0.08 + coil * 0.12 - rise * 0.10, hipYaw, coil * 0.14 - rise * 0.08);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.06, 0.35 * kick, 0.18 * kick);
-    if (bones.Chest) bones.Chest.rotation.set(0.08, 0.45 * kick, 0.20 * kick);
-    if (bones.Head) bones.Head.rotation.set(-0.06, 0.45 * kick, 0.14 * kick);
+    if (bones.Spine) bones.Spine.rotation.set(0.08 + coil * 0.10 - rise * 0.10, chestYaw * 0.35, coil * 0.08 - rise * 0.05);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.06 - rise * 0.08, chestYaw * 0.35, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.06 - rise * 0.10, chestYaw * 0.52, 0);
+    if (bones.Neck) bones.Neck.rotation.set(-0.06 + rise * 0.06, -(hipYaw + chestYaw) * 0.35, 0);
+    if (bones.Head) bones.Head.rotation.set(0.04 + rise * 0.06, -(hipYaw + chestYaw) * 0.52, -0.03);
 
-    // Standing left leg pivots cleanly
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.12, 0.35 * kick, 0.08);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.22;
+    // Lead left hand stays high guarding temple/jaw
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.14, 0.10);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.96 - rise * 0.08, -0.18, 0.16);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-1.44, -0.22, 0);
 
-    // Right leg whips up into high martial-arts roundhouse kick!
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-1.45 * kick, -0.25 * kick, -0.58 * kick);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 1.45 * kick - 1.35 * snap;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = 0.48 * snap;
+    // Rear right arm scoops low by hip, then explodes FORWARD & UPWARD right under opponent's chin!
+    if (bones.RightShoulder) {
+      bones.RightShoulder.rotation.set(0, 0.10 + rise * 0.24, -0.06 + coil * 0.10 - rise * 0.14);
+    }
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(
+        -0.78 + coil * 0.88 - rise * 0.64,
+        0.24 - coil * 0.16 - rise * 1.08,
+        -0.12 - coil * 0.14 + rise * 0.04
+      );
+    }
+    if (bones.RightLowerArm) {
+      // Strong 75°-85° rising scoop driving dead-center forward + upward (+Z, +Y) with palm supinated!
+      bones.RightLowerArm.rotation.set(-1.54 + coil * 0.42 + rise * 0.42, 0.22 - rise * 0.78, 0);
+    }
 
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.75, -0.25, 0.45);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.25;
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.55, 0.35, -0.52);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.35;
-    setHandCurl(bones, 'Left', 0.95);
-    setHandCurl(bones, 'Right', 0.95);
+    // Explosive leg drive from coiled crouch into tall launch
+    if (bones.LeftUpperLeg) {
+      bones.LeftUpperLeg.rotation.set(-0.38 - coil * 0.34 + rise * 0.22, 0.12, 0.12);
+    }
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = Math.max(0.14, 0.48 + coil * 0.56 - rise * 0.34);
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.10;
+
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(0.20 - coil * 0.28 + rise * 0.12, -0.14 - rise * 0.36, -0.12);
+    }
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = Math.max(0.12, 0.34 + coil * 0.54 - rise * 0.24);
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.48 - rise * 0.22;
+
+    setHandCurl(bones, 'Left', 0.98, 0.94);
+    setHandCurl(bones, 'Right', 0.98, 0.94);
+    return true;
+  }
+
+  if (clip === 'Melee_Spinning_Back_Kick') {
+    const u = (timeSec * (1 / 1.28)) % 1;
+    // Smooth 360-degree clockwise spin (0 -> -2π) with high solar-plexus backward heel thrust toward +Z!
+    const spinEase = u < 0.08 ? 0 : u > 0.92 ? 1 : 0.5 - 0.5 * Math.cos(((u - 0.08) / 0.84) * Math.PI);
+    const spinYaw = -spinEase * Math.PI * 2;
+    const kickEnv = strikeEnvelope(smoothWindow(u, 0.24, 0.78), 0.38, 0.16);
+    const thrust = strikeEnvelope(smoothWindow(u, 0.34, 0.68), 0.35, 0.14);
+
+    if (bones.Hips) {
+      bones.Hips.position.set(0, baseHipY - 0.04, 0.04 * thrust);
+      // Hips uses XYZ Euler: at spinYaw ≈ -π, NEGATIVE Hips.x pitches torso toward -Z and lifts back-kick HIGH (+Y, +Z)!
+      bones.Hips.rotation.set(0.08 - kickEnv * 0.62, -0.34 + spinYaw, kickEnv * 0.16);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(0.08 + kickEnv * 0.22, 0.10, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.06 + kickEnv * 0.16, 0.14 - kickEnv * 0.35, 0);
+    // Head spots target back over right shoulder during thrust!
+    if (bones.Neck) bones.Neck.rotation.set(-0.08 - kickEnv * 0.18, -kickEnv * 0.42, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.04 - kickEnv * 0.18, 0.14 - kickEnv * 0.62, 0);
+
+    // Standing left leg counter-pitches cleanly under the tilted pelvis
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.24 - kickEnv * 0.28, 0.06, 0.08);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.30 - kickEnv * 0.16;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.06;
+
+    // Right leg chambers tight then drives straight backward & UP into solar-plexus/chest height!
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(
+        0.18 + kickEnv * 0.56 + thrust * 0.74,
+        -0.08,
+        -0.10 - kickEnv * 0.14
+      );
+    }
+    if (bones.RightLowerLeg) {
+      const chamber = 0.30 + kickEnv * 1.44;
+      bones.RightLowerLeg.rotation.x = Math.max(0.06, chamber - thrust * 1.56);
+    }
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.40 - thrust * 0.24;
+
+    // Tight tucked combat arms for fast rotational inertia
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.88, -0.26, 0.16 + kickEnv * 0.16);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.48;
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.80, 0.24, -0.16 - kickEnv * 0.22);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.52;
+
+    setHandCurl(bones, 'Left', 0.96, 0.92);
+    setHandCurl(bones, 'Right', 0.96, 0.92);
     return true;
   }
 
   if (clip === 'Combat_Block_Guard') {
-    const pulse = Math.sin(timeSec * 3.4);
+    const u = (timeSec * (1 / 1.8)) % 1;
+    // Periodic heavy-hit impact absorption recoil (twice per loop)
+    const hit1 = strikeEnvelope(smoothWindow(u, 0.22, 0.48), 0.22, 0.10);
+    const hit2 = strikeEnvelope(smoothWindow(u, 0.64, 0.90), 0.22, 0.10);
+    const impact = Math.max(hit1, hit2);
+    const breath = Math.sin(u * Math.PI * 2) * 0.015;
+
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.14, -0.04);
-      bones.Hips.rotation.set(0.14, -0.32, 0);
+      bones.Hips.position.set(0, baseHipY - 0.12 - impact * 0.05, -0.04 - impact * 0.05);
+      bones.Hips.rotation.set(0.14 + impact * 0.06, -0.34, 0);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.14, 0.12, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.16 + pulse * 0.02, 0.16, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.18, 0.14, 0);
+    if (bones.Spine) bones.Spine.rotation.set(0.14 + impact * 0.06, 0.10, 0);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.10, 0.08, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.14 + breath + impact * 0.08, 0.14, 0);
+    // Chin tucked deep behind raised shoulders & tight vertical forearms!
+    if (bones.Neck) bones.Neck.rotation.set(0.06, 0.06, 0);
+    if (bones.Head) bones.Head.rotation.set(0.12 + impact * 0.06, 0.08, -0.03);
 
-    // Tight high forearms crossed protecting face/jaw
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-1.32, -0.58, 0.24);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.85;
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.28, 0.56, -0.24);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.82;
+    // High hunched shoulders + tight shell guard framing temples (cleanly IN FRONT of face!)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.18, 0.16 + impact * 0.05);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.18, -0.16 - impact * 0.05);
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.40, 0.10, 0.12);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.52;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.12;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.10, -0.12);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.26;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.44;
-    setHandCurl(bones, 'Left', 0.96);
-    setHandCurl(bones, 'Right', 0.96);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-1.14 - impact * 0.08, -0.28, 0.08);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-1.66 - impact * 0.08, 0.28, 0);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.10 - impact * 0.08, 0.28, -0.08);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-1.68 - impact * 0.08, -0.28, 0);
+
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.44 - impact * 0.08, 0.10, 0.13);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.58 + impact * 0.14;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.14;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.20 - impact * 0.04, -0.10, -0.13);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.34 + impact * 0.14;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.54;
+    setHandCurl(bones, 'Left', 0.98, 0.94);
+    setHandCurl(bones, 'Right', 0.98, 0.94);
     return true;
   }
 
   if (clip === 'Combat_Dodge_Step') {
-    const u = (timeSec * 1.1) % 1;
-    const dash = Math.sin(u * Math.PI * 2);
-    const dip = Math.abs(dash);
+    const u = (timeSec * (1 / 1.05)) % 1;
+    const tau = u * Math.PI * 2;
+    // Authentic boxing slip + U-curve bob-and-weave duck under a swinging hook!
+    const sway = Math.sin(tau);                        // left (+1) -> right (-1)
+    const weaveDip = Math.pow(0.5 - 0.5 * Math.cos(tau * 2), 0.85); // deep U-dip at mid-transition
+
     if (bones.Hips) {
-      bones.Hips.position.set(dash * 0.22, baseHipY - 0.14 - dip * 0.10, 0);
-      bones.Hips.rotation.set(0.16, -dash * 0.28, -dash * 0.18);
+      bones.Hips.position.set(sway * 0.17, baseHipY - 0.12 - weaveDip * 0.20, 0.02);
+      bones.Hips.rotation.set(0.14 + weaveDip * 0.16, -0.34 - sway * 0.24, sway * 0.14);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.14, dash * 0.16, dash * 0.12);
-    if (bones.Chest) bones.Chest.rotation.set(0.12, dash * 0.16, dash * 0.10);
-    if (bones.Head) bones.Head.rotation.set(-0.16, 0, -dash * 0.08);
+    if (bones.Spine) bones.Spine.rotation.set(0.12 + weaveDip * 0.16, sway * 0.14, -sway * 0.16);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.08 + weaveDip * 0.12, sway * 0.10, -sway * 0.10);
+    if (bones.Chest) bones.Chest.rotation.set(0.10 + weaveDip * 0.10, 0.16 + sway * 0.12, -sway * 0.08);
+    // Eyes stay locked dead-straight forward on opponent throughout the duck!
+    if (bones.Neck) bones.Neck.rotation.set(-0.14 - weaveDip * 0.22, 0.06, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.10 - weaveDip * 0.22, 0.12 + sway * 0.06, sway * 0.08);
 
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.48, 0, 0.18 + Math.max(0, dash) * 0.38);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.78 + dip * 0.35;
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.48, 0, -0.18 - Math.max(0, -dash) * 0.38);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.78 + dip * 0.35;
+    // Deep spring-loaded legs absorbing the bob-and-weave
+    if (bones.LeftUpperLeg) {
+      bones.LeftUpperLeg.rotation.set(-0.46 - weaveDip * 0.44, 0.12, 0.14 + Math.max(0, sway) * 0.14);
+    }
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.64 + weaveDip * 0.72;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.18 - weaveDip * 0.24;
 
-    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.82, -0.24, 0.32);
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.35;
-    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.88, 0.24, -0.32);
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.35;
-    setHandCurl(bones, 'Left', 0.92);
-    setHandCurl(bones, 'Right', 0.92);
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(-0.24 - weaveDip * 0.48, -0.12, -0.14 - Math.max(0, -sway) * 0.14);
+    }
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.56 + weaveDip * 0.76;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.32 - weaveDip * 0.22;
+
+    // Hands glued tightly to jaw/cheekbones during slip & weave
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.16, 0.12);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.16, -0.12);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.98 - weaveDip * 0.12, -0.26, 0.12);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.56;
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-0.94 - weaveDip * 0.12, 0.26, -0.12);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.60;
+
+    setHandCurl(bones, 'Left', 0.96, 0.92);
+    setHandCurl(bones, 'Right', 0.96, 0.92);
+    return true;
+  }
+
+  if (clip === 'Combat_Taunt_Challenge') {
+    const u = (timeSec * (1 / 2.1)) % 1;
+    const tau = u * Math.PI * 2;
+    const sway = Math.sin(tau);
+    const beckonWave = tau * 3.0; // 3 crisp "bring it on" waves per loop
+
+    // Cocky bladed stance with weight leaning slightly back on rear hip
+    if (bones.Hips) {
+      bones.Hips.position.set(-0.03 + sway * 0.015, baseHipY - 0.04, -0.02);
+      bones.Hips.rotation.set(-0.04, -0.42 + sway * 0.04, -0.06);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.04, 0.10, 0.05);
+    if (bones.Chest) bones.Chest.rotation.set(-0.04 + Math.sin(tau * 2) * 0.015, 0.14, 0.04);
+    if (bones.Neck) bones.Neck.rotation.set(-0.04, 0.10, 0);
+    // Confident raised chin & cocky head tilt
+    if (bones.Head) bones.Head.rotation.set(-0.10, 0.20, -0.09 + sway * 0.04);
+
+    // Relaxed wide stance
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.24, 0.14, 0.10);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.24;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = 0;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.14, -0.12, -0.12);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.22;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.34;
+
+    // Left arm poised low/relaxed near waist
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(0.10, -0.08, 0.24);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -0.68;
+
+    // Right arm extended confidently forward beckoning the opponent ("come get some")
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.14, -0.04);
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(-1.14 + Math.sin(beckonWave) * 0.05, 0.22, -0.12);
+    }
+    if (bones.RightLowerArm) {
+      bones.RightLowerArm.rotation.set(-0.62 - Math.max(0, Math.sin(beckonWave)) * 0.24, -0.82, 0);
+    }
+    if (bones.RightHand) {
+      bones.RightHand.rotation.set(0.18 + Math.max(0, Math.sin(beckonWave)) * 0.36, 0, 0);
+    }
+
+    setHandCurl(bones, 'Left', 0.42);
+    setStylizedHand(bones, 'Right', 'beckon', beckonWave);
     return true;
   }
 
@@ -1264,6 +1685,278 @@ export function applyExtendedGameAnimation(
     if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.72 * reach;
     setHandCurl(bones, 'Right', 0.22 + reach * 0.68);
     setHandCurl(bones, 'Left', 0.35);
+    return true;
+  }
+
+  // =========================================================================
+  // POSES ESTILO JOJO'S BIZARRE ADVENTURE & FASHION / JOGO DE LUTA
+  // =========================================================================
+  if (clip === 'Pose_JoJo_Menacing') {
+    const u = (timeSec * (1 / 3.2)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+    const pulse = Math.sin(tau * 2) * 0.012;
+
+    // Iconic Jotaro / Dio dramatic lean-back contrapposto with commanding point!
+    if (bones.Hips) {
+      bones.Hips.position.set(0.03 + breath * 0.008, baseHipY - 0.04, 0.04);
+      bones.Hips.rotation.set(-0.10, -0.38 + breath * 0.025, -0.11);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.15 + breath * 0.016, 0.08, 0.08);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.13 + breath * 0.014, 0.08, 0.06);
+    if (bones.Chest) bones.Chest.rotation.set(-0.10 + breath * 0.018, 0.14, 0.05);
+    if (bones.UpperChest) bones.UpperChest.rotation.set(-0.04, 0.06, 0);
+    // Menacing downward glare counter-pitching the deep back arch!
+    if (bones.Neck) bones.Neck.rotation.set(0.22, 0.08, -0.04);
+    if (bones.Head) bones.Head.rotation.set(0.24 - breath * 0.018, 0.24, -0.10);
+
+    // Wide dramatic stance: front left leg braced, back right leg long & planted
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.16, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.32;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = 0.04;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.24, -0.18, -0.16);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.12;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.32;
+
+    // Right arm shoots dramatically forward at eye-level in Jotaro's iconic commanding point!
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.16, -0.06);
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(-1.32 + pulse, 0.22, -0.08);
+    }
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-0.08, 0.18, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(0.06, -0.12, 0);
+
+    // Left arm crooked stylishly near collar / hat-brim attitude (well clear of face)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.06, 0.08);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.92 + breath * 0.02, -0.06, 0.62);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-1.62, -0.36, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(-0.16, 0.18, 0);
+
+    setStylizedHand(bones, 'Right', 'jojo_point');
+    setStylizedHand(bones, 'Left', 'jojo_spread');
+    return true;
+  }
+
+  if (clip === 'Pose_JoJo_Hand_Face') {
+    const u = (timeSec * (1 / 3.4)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+
+    // Iconic Jonathan Joestar / Caesar Zeppeli theatrical eye-framing pose!
+    if (bones.Hips) {
+      bones.Hips.position.set(-0.055 + breath * 0.008, baseHipY - 0.03, 0.02);
+      bones.Hips.rotation.set(-0.06, 0.34, 0.16);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.10 + breath * 0.015, -0.12, -0.14);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.09 + breath * 0.014, -0.10, -0.10);
+    if (bones.Chest) bones.Chest.rotation.set(-0.08 + breath * 0.016, -0.14, -0.08);
+    if (bones.Neck) bones.Neck.rotation.set(0.10, -0.04, 0.08);
+    if (bones.Head) bones.Head.rotation.set(0.10 - breath * 0.015, -0.16, 0.14);
+
+    // Expressive contrapposto legs: right supporting straight, left stylishly popped forward
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.08, -0.12, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.08;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.14;
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.18, 0.06);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.42;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = 0.26;
+
+    // Right hand raised dramatically framing the right eye/temple with spread fingers (zero head clip!)
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.14, -0.10);
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(-1.42 + breath * 0.02, 0.24, -0.46);
+    }
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-1.54, -0.68, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(-0.12, -0.20, 0.18);
+
+    // Left arm swept dramatically outward & gracefully flared
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.06, 0.06);
+    if (bones.LeftUpperArm) {
+      bones.LeftUpperArm.rotation.set(0.22 - breath * 0.02, 0.14, 0.64);
+    }
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-0.52, -0.35, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(0.24, 0, -0.28);
+
+    setStylizedHand(bones, 'Right', 'jojo_spread');
+    setStylizedHand(bones, 'Left', 'jojo_spread');
+    return true;
+  }
+
+  if (clip === 'Pose_JoJo_Back_Arch') {
+    const u = (timeSec * (1 / 3.4)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+
+    // Giorno Giovanna / Killer Queen dramatic side-twist back-arch & over-shoulder glare!
+    if (bones.Hips) {
+      bones.Hips.position.set(0.04, baseHipY - 0.04, 0.04);
+      bones.Hips.rotation.set(-0.10, 0.56 + breath * 0.02, -0.13);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.16 + breath * 0.015, -0.14, 0.08);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.14 + breath * 0.014, -0.16, 0.06);
+    if (bones.Chest) bones.Chest.rotation.set(-0.12 + breath * 0.016, -0.20, 0.04);
+    // Sharp charismatic over-the-shoulder look toward camera!
+    if (bones.Neck) bones.Neck.rotation.set(0.18, -0.24, 0.04);
+    if (bones.Head) bones.Head.rotation.set(0.20 - breath * 0.015, -0.34, 0.12);
+
+    // Stylized wide asymmetrical JoJo stance
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.30, 0.16, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.28;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = 0.04;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.22, -0.22, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.18;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.34;
+
+    // Left hand poised stylishly at lapel / collarbone (Giorno signature!)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.14, 0.08);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-0.78 + breath * 0.02, -0.28, 0.50);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-1.62, 0.42, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(0.14, 0.16, 0);
+
+    // Right arm swept back & angled with poised editorial wrist
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.08, -0.06);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(0.34 - breath * 0.02, -0.16, -0.52);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-0.76, 0.30, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(0.22, 0, 0.24);
+
+    setStylizedHand(bones, 'Left', 'jojo_spread');
+    setStylizedHand(bones, 'Right', 'graceful');
+    return true;
+  }
+
+  if (clip === 'Pose_Fashion_Runway_Hip') {
+    const u = (timeSec * (1 / 3.2)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+
+    // High-fashion Milan/Paris catwalk end-pose: popped right hip, hand on waist, pointed front toe!
+    if (bones.Hips) {
+      bones.Hips.position.set(-0.055 + breath * 0.006, baseHipY - 0.02, 0.01);
+      // Rz < 0 raises Right hip & drops Left hip!
+      bones.Hips.rotation.set(0.04, 0.24 + breath * 0.02, -0.17);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.06 + breath * 0.012, -0.08, 0.12);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.04 + breath * 0.012, -0.08, 0.08);
+    if (bones.Chest) bones.Chest.rotation.set(-0.04 + breath * 0.015, -0.12, 0.05);
+    if (bones.Neck) bones.Neck.rotation.set(0.02, 0.04, -0.03);
+    if (bones.Head) bones.Head.rotation.set(-0.03, -0.08 + breath * 0.03, -0.07);
+
+    // Right leg straight supporting; Left leg extended gracefully forward & slightly crossed with pointed toe
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.04, -0.08, -0.10);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.06;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.08;
+
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.30, 0.14, -0.06);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.24;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = 0.34;
+
+    // Right hand confidently planted right onto the popped right hip crest!
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.04, -0.08);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(0.32, 0.82, -0.68);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-1.38, -0.24, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(0.28, 0, -0.18);
+
+    // Left arm draped gracefully slightly behind left hip
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(0.14 + breath * 0.02, 0.06, 0.16);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-0.32, -0.14, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(0.12, 0, -0.16);
+
+    setStylizedHand(bones, 'Right', 'graceful');
+    setStylizedHand(bones, 'Left', 'graceful');
+    return true;
+  }
+
+  if (clip === 'Pose_Fashion_Vogue_Frame') {
+    const u = (timeSec * (1 / 3.2)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+
+    // High-fashion Vogue geometric arm-frame portrait pose!
+    if (bones.Hips) {
+      bones.Hips.position.set(0.035, baseHipY - 0.025, 0);
+      bones.Hips.rotation.set(-0.04, -0.28 + breath * 0.02, 0.11);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.06 + breath * 0.012, 0.08, -0.08);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.05 + breath * 0.012, 0.08, -0.06);
+    if (bones.Chest) bones.Chest.rotation.set(-0.04 + breath * 0.015, 0.12, -0.04);
+    if (bones.Neck) bones.Neck.rotation.set(0.04, 0.04, 0.04);
+    if (bones.Head) bones.Head.rotation.set(-0.02, 0.16 + breath * 0.025, 0.08);
+
+    // Editorial stance with right knee subtly popped forward
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(0.04, 0.08, 0.08);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.06;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(-0.28, -0.12, 0.04);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.34;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = 0.24;
+
+    // Left arm forms dramatic upper editorial halo frame above/beside head (clean clearance!)
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.08, 0.14);
+    if (bones.LeftUpperArm) bones.LeftUpperArm.rotation.set(-2.32 + breath * 0.02, -0.08, 0.62);
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.set(-1.26, 0.28, 0);
+    if (bones.LeftHand) bones.LeftHand.rotation.set(0.18, 0, -0.14);
+
+    // Right arm forms crisp lower horizontal Vogue frame in front of collarbone
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.14, -0.06);
+    if (bones.RightUpperArm) bones.RightUpperArm.rotation.set(-1.12 - breath * 0.02, 0.32, -0.48);
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-1.38, -0.58, 0);
+    if (bones.RightHand) bones.RightHand.rotation.set(-0.08, 0.12, 0.12);
+
+    setStylizedHand(bones, 'Left', 'graceful');
+    setStylizedHand(bones, 'Right', 'graceful');
+    return true;
+  }
+
+  if (clip === 'Pose_Fighting_Victory') {
+    const u = (timeSec * (1 / 3.0)) % 1;
+    const tau = u * Math.PI * 2;
+    const breath = Math.sin(tau);
+    // Smooth dramatic surge into triumphant held victory fist pump!
+    const surge =
+      u < 0.22
+        ? 0.5 - 0.5 * Math.cos((u / 0.22) * Math.PI)
+        : u > 0.88
+          ? 0.5 + 0.5 * Math.cos(((u - 0.88) / 0.12) * Math.PI)
+          : 1;
+    const poseMix = 0.25 + 0.75 * surge;
+
+    if (bones.Hips) {
+      bones.Hips.position.set(0, baseHipY - 0.045 + poseMix * 0.02, 0);
+      bones.Hips.rotation.set(-0.06 * poseMix, -0.30 * poseMix, -0.06 * poseMix);
+    }
+    if (bones.Spine) bones.Spine.rotation.set(-0.08 * poseMix + breath * 0.014, 0.08 * poseMix, 0.04 * poseMix);
+    if (bones.Spine1) bones.Spine1.rotation.set(-0.06 * poseMix, 0.08 * poseMix, 0);
+    if (bones.Chest) bones.Chest.rotation.set(-0.08 * poseMix + breath * 0.018, 0.12 * poseMix, 0);
+    if (bones.Neck) bones.Neck.rotation.set(0.06 * poseMix, 0.08 * poseMix, 0);
+    if (bones.Head) bones.Head.rotation.set(-0.06 * poseMix, 0.24 * poseMix, -0.04 * poseMix);
+
+    // Heroic wide planted stance
+    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.24, 0.14, 0.14);
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.26;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.02;
+    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.14, -0.14);
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.18;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.34;
+
+    // Right arm rockets up in a triumphant fighting-game victory fist!
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.10 * poseMix, -0.18 * poseMix);
+    if (bones.RightUpperArm) {
+      bones.RightUpperArm.rotation.set(
+        -0.70 - 1.76 * poseMix + breath * 0.03,
+        -0.14 * poseMix,
+        -0.16 - 0.28 * poseMix
+      );
+    }
+    if (bones.RightLowerArm) bones.RightLowerArm.rotation.set(-1.35 + 0.82 * poseMix, 0.22, 0);
+
+    // Left arm pulls fiercely down & back at waist with clenched fist
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.10, 0.06);
+    if (bones.LeftUpperArm) {
+      bones.LeftUpperArm.rotation.set(-0.40 + 0.68 * poseMix, -0.10, 0.18 + 0.20 * poseMix);
+    }
+    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.25 + 0.30 * poseMix;
+
+    setHandCurl(bones, 'Right', 0.98, 0.94);
+    setHandCurl(bones, 'Left', 0.98, 0.94);
     return true;
   }
 

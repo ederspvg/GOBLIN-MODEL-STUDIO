@@ -435,6 +435,8 @@ export function computeAnimatedExpressions(
 
   let jaw = base.jaw_open;
   let frown = base.frown_anger;
+  let sneer = base.sneer;
+  let browTension = base.brow_tension ?? 0.35;
   const smile = base.smile;
 
   if (clip === 'Talk_Gesture') {
@@ -447,12 +449,43 @@ export function computeAnimatedExpressions(
     clip === 'Combat_Ready' ||
     clip === 'Melee_Punch_Combo' ||
     clip === 'Melee_Roundhouse_Kick' ||
+    clip === 'Melee_Uppercut_Finisher' ||
+    clip === 'Melee_Spinning_Back_Kick' ||
+    clip === 'Combat_Block_Guard' ||
+    clip === 'Combat_Dodge_Step' ||
     clip === 'Blade_Slash_Combo' ||
     clip === 'Heavy_Axe_Swing' ||
     clip === 'Stealth_Takedown'
   ) {
-    frown = Math.min(1, Math.max(frown, 0.78));
-    jaw = Math.min(1, Math.max(jaw, 0.16));
+    frown = Math.min(1, Math.max(frown, 0.82));
+    browTension = Math.min(1, Math.max(browTension, 0.86));
+    const impactGrit =
+      clip === 'Melee_Punch_Combo' ||
+      clip === 'Melee_Roundhouse_Kick' ||
+      clip === 'Melee_Uppercut_Finisher' ||
+      clip === 'Melee_Spinning_Back_Kick'
+        ? 0.22 + Math.max(0, Math.sin(timeSec * 6.0)) * 0.14
+        : 0.14;
+    jaw = Math.min(1, Math.max(jaw, impactGrit));
+  } else if (
+    clip === 'Pose_JoJo_Menacing' ||
+    clip === 'Pose_JoJo_Hand_Face' ||
+    clip === 'Pose_JoJo_Back_Arch' ||
+    clip === 'Combat_Taunt_Challenge' ||
+    clip === 'Pose_Fighting_Victory'
+  ) {
+    // Iconic confident JoJo / fighting-game smirk + piercing brow focus
+    sneer = Math.min(1, Math.max(sneer, 0.68));
+    browTension = Math.min(1, Math.max(browTension, 0.64));
+    frown = Math.min(1, Math.max(frown, clip === 'Pose_JoJo_Menacing' ? 0.42 : 0.24));
+  } else if (
+    clip === 'Walk_Feminine_Catwalk' ||
+    clip === 'Pose_Fashion_Runway_Hip' ||
+    clip === 'Pose_Fashion_Vogue_Frame'
+  ) {
+    // High-fashion poised editorial gaze (subtle confident smirk, relaxed brow)
+    sneer = Math.min(1, Math.max(sneer, 0.34));
+    browTension = Math.min(1, Math.max(browTension, 0.26));
   } else if (clip === 'Pistol_Aim_Shoot' || clip === 'Rifle_Aim_Shoot' || clip === 'Cover_Peek_Shoot') {
     frown = Math.min(1, Math.max(frown, 0.62));
   } else if (clip === 'Sprint_Panic_Flee' || clip === 'Exhausted_Injured_Walk') {
@@ -473,9 +506,9 @@ export function computeAnimatedExpressions(
     jaw_open: jaw,
     smile,
     frown_anger: frown,
-    brow_tension: Math.min(1, Math.max(base.brow_tension ?? 0.35, frown * 0.85)),
+    brow_tension: Math.min(1, Math.max(browTension, frown * 0.85)),
     surprise: clip === 'Sprint_Panic_Flee' ? Math.max(base.surprise, 0.35) : base.surprise,
-    sneer: base.sneer,
+    sneer,
   };
 }
 
@@ -847,47 +880,66 @@ export function applyProceduralAnimationPose(
   }
 
   // =========================================================================
-  // 6. COMBAT READY (Grounded boxing / tactical close-quarters guard stance)
+  // 6. COMBAT READY (Authentic orthodox boxing / MMA active guard stance)
   // =========================================================================
   if (clip === 'Combat_Ready') {
-    const t = timeSec * 3.1;
-    const bounce = Math.sin(t);
+    const u = (timeSec * 0.50) % 1;
+    const tau = u * Math.PI * 2;
+    const bounce = Math.sin(tau * 2); // 2 athletic bounces per loop
+    const rock = Math.sin(tau);       // subtle front-to-back weight transfer
+    const slip = Math.cos(tau);       // micro defensive head-slip
 
     if (bones.Hips) {
-      bones.Hips.position.set(0, baseHipY - 0.06 + bounce * 0.012, calib.restHipZ);
-      bones.Hips.rotation.set(0.06, -0.32, 0.02);
+      bones.Hips.position.set(
+        slip * 0.018,
+        baseHipY - 0.075 + bounce * 0.014,
+        calib.restHipZ + rock * 0.022
+      );
+      bones.Hips.rotation.set(0.08, -0.44 + rock * 0.06, -slip * 0.025);
     }
-    if (bones.Spine) bones.Spine.rotation.set(0.08, 0.10, 0);
-    if (bones.Spine1) bones.Spine1.rotation.set(0.05, 0.08, 0);
-    if (bones.Chest) bones.Chest.rotation.set(0.06 + bounce * 0.015, 0.12, 0);
+    if (bones.Spine) bones.Spine.rotation.set(0.09, 0.10, slip * 0.02);
+    if (bones.Spine1) bones.Spine1.rotation.set(0.07, 0.08, 0);
+    if (bones.Chest) bones.Chest.rotation.set(0.07 + bounce * 0.014, 0.14 - rock * 0.04, 0);
+    if (bones.UpperChest) bones.UpperChest.rotation.set(0.04, 0.05, 0);
+    // Chin tucked low & eyes locked directly forward onto opponent!
     if (bones.Neck) bones.Neck.rotation.set(-0.08, 0.08, 0);
-    if (bones.Head) bones.Head.rotation.set(-0.08, 0.16, -0.03);
+    if (bones.Head) bones.Head.rotation.set(0.06, 0.14 - rock * 0.04, -0.04 + slip * 0.03);
 
-    // Balanced grounded combat stance (both feet cleanly reaching the floor!)
-    if (bones.LeftUpperLeg) bones.LeftUpperLeg.rotation.set(-0.34, 0.10, 0.10);
-    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.42;
-    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.08;
-
-    if (bones.RightUpperLeg) bones.RightUpperLeg.rotation.set(0.18, -0.10, -0.10);
-    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.26;
-    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.44;
-
-    // Fists held tightly in front of jaw/cheekbones (classic guard!)
-    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, 0.12, 0.06);
-    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, -0.10, -0.05);
-
-    if (bones.LeftUpperArm) {
-      bones.LeftUpperArm.rotation.set(-0.82 + bounce * 0.04, -0.36, 0.16);
+    // Athletic staggered orthodox stance (weight pulsing between lead & rear balls of feet)
+    if (bones.LeftUpperLeg) {
+      bones.LeftUpperLeg.rotation.set(-0.38 - rock * 0.05, 0.12, 0.11);
     }
-    if (bones.LeftLowerArm) bones.LeftLowerArm.rotation.x = -1.42 - bounce * 0.04;
+    if (bones.LeftLowerLeg) bones.LeftLowerLeg.rotation.x = 0.48 + rock * 0.06 - bounce * 0.04;
+    if (bones.LeftFoot) bones.LeftFoot.rotation.x = -0.10;
+
+    if (bones.RightUpperLeg) {
+      bones.RightUpperLeg.rotation.set(0.22 - rock * 0.04, -0.14, -0.11);
+    }
+    if (bones.RightLowerLeg) bones.RightLowerLeg.rotation.x = 0.34 - rock * 0.05 - bounce * 0.04;
+    if (bones.RightFoot) bones.RightFoot.rotation.x = -0.52;
+    if (bones.RightToeBase) bones.RightToeBase.rotation.x = -0.14;
+
+    // Lead shoulder slightly hunched protecting left jaw; elbows tight against ribs!
+    if (bones.LeftShoulder) bones.LeftShoulder.rotation.set(0, -0.14, 0.11 + bounce * 0.015);
+    if (bones.RightShoulder) bones.RightShoulder.rotation.set(0, 0.12, -0.08 - bounce * 0.015);
+
+    // Lead left hand slightly extended forward probing; right hand glued beside cheekbone!
+    if (bones.LeftUpperArm) {
+      bones.LeftUpperArm.rotation.set(-0.94 + bounce * 0.05 - rock * 0.05, -0.18, 0.12);
+    }
+    if (bones.LeftLowerArm) {
+      bones.LeftLowerArm.rotation.set(-1.26 - bounce * 0.05, -0.22, 0);
+    }
 
     if (bones.RightUpperArm) {
-      bones.RightUpperArm.rotation.set(-0.76 - bounce * 0.04, 0.34, -0.14);
+      bones.RightUpperArm.rotation.set(-0.78 - bounce * 0.04 + rock * 0.03, 0.24, -0.10);
     }
-    if (bones.RightLowerArm) bones.RightLowerArm.rotation.x = -1.52 + bounce * 0.04;
+    if (bones.RightLowerArm) {
+      bones.RightLowerArm.rotation.set(-1.58 + bounce * 0.04, 0.25, 0);
+    }
 
-    setHandCurl(bones, 'Left', 0.96, 0.90);
-    setHandCurl(bones, 'Right', 0.96, 0.90);
+    setHandCurl(bones, 'Left', 0.98, 0.92);
+    setHandCurl(bones, 'Right', 0.98, 0.92);
     finalizeCanonicalPose(bones, clip, timeSec, isMakeHumanRig);
   }
 }
